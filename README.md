@@ -153,6 +153,15 @@ operations defined in the `build` package. `MacosInstances.CreateClient` returns
 a client from the `macos` package that runs shell commands, enables SSH, forwards
 ports into the guest, and drives its screen.
 
+Android screen recordings include speaker audio by default. Pass
+`&android.RecordingOptions{Audio: limrun.Bool(false)}` for silent video.
+`StartSpeakerRecording(ctx, &android.SpeakerRecordingOptions{RecordingID: "run-1"})`
+records speaker output alone, even without a live viewer. Stop and download the
+48 kHz mono WAV with
+`StopSpeakerRecording(ctx, "run-1", &android.SpeakerRecordingDestination{LocalPath: "speaker.wav"})`.
+An empty stop ID selects the latest active speaker recording. These calls require
+an Android runtime with speaker recording support.
+
 ### Keep a macOS guest's changes between instances
 
 A disk snapshot keeps the files a macOS guest changed. It is an asset of kind

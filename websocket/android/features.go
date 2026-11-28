@@ -147,6 +147,9 @@ func recordingFields(opts *RecordingOptions) (map[string]any, error) {
 		}
 		m["quality"] = opts.Quality
 	}
+	if opts.Audio != nil {
+		m["audio"] = *opts.Audio
+	}
 	return m, nil
 }
 
@@ -261,4 +264,54 @@ func (c *Client) StreamAppLogCapture(ctx context.Context) *session.Stream[sessio
 }
 func (c *Client) StreamEventCapture(ctx context.Context) *session.Stream[session.Event] {
 	return session.StartStream[session.Event](ctx, c.http.HTTPClient, c.http.URL+"/session/events/events", c.http.Token)
+}
+
+// StartSpeakerRecording captures device speaker output even without a live viewer.
+func (c *Client) StartSpeakerRecording(ctx context.Context, opts *SpeakerRecordingOptions) (string, error) {
+	params := map[string]any{}
+	if opts != nil && opts.RecordingID != "" {
+		if err := validateRecordingID(opts.RecordingID); err != nil {
+			return "", err
+		}
+		params["recordingId"] = opts.RecordingID
+	}
+	var result struct {
+		RecordingID string `json:"recordingId"`
+	}
+	if err := c.call(ctx, "startSpeakerRecording", params, &result, 0); err != nil {
+		return "", err
+	}
+	return result.RecordingID, validateRecordingID(result.RecordingID)
+}
+
+// StopSpeakerRecording stops the given recording, or the latest one when id is empty.
+// It returns an authenticated WAV URL and optionally downloads it to LocalPath.
+func (c *Client) StopSpeakerRecording(ctx context.Context, id string, saveTo *SpeakerRecordingDestination) (string, error) {
+	params := map[string]any{}
+	if id != "" {
+		if err := validateRecordingID(id); err != nil {
+			return "", err
+		}
+		params["recordingId"] = id
+	}
+	var result struct {
+		RecordingID string `json:"recordingId"`
+	}
+	if err := c.call(ctx, "stopSpeakerRecording", params, &result, 0); err != nil {
+		return "", err
+	}
+	stopped := result.RecordingID
+	if stopped == "" {
+		stopped = id
+	}
+	if err := validateRecordingID(stopped); err != nil {
+		return "", err
+	}
+	downloadURL := c.http.URL + "/files?path=" + url.QueryEscape("/data/local/tmp/recordings/speaker_"+stopped+".wav")
+	if saveTo != nil && saveTo.LocalPath != "" {
+		if err := c.http.Download(ctx, downloadURL, saveTo.LocalPath); err != nil {
+			return "", err
+		}
+	}
+	return downloadURL, nil
 }
