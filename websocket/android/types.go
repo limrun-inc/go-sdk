@@ -155,6 +155,8 @@ type ADBShellResult struct {
 }
 type PersistOption = session.PersistOption
 type RecordingOptions struct {
+	// Audio includes device speaker output by default. Set to false for silent video.
+	Audio       *bool
 	Quality     int
 	Persist     *PersistOption
 	RecordingID string
@@ -162,4 +164,12 @@ type RecordingOptions struct {
 type RecordingDestination struct {
 	PresignedURL string
 	LocalPath    string
+}
+
+// SpeakerRecordingOptions starts an independent 48 kHz mono WAV capture.
+type SpeakerRecordingOptions struct {
+	RecordingID string
+}
+type SpeakerRecordingDestination struct {
+	LocalPath string
 }
