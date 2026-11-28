@@ -154,7 +154,7 @@ a client from the `macos` package that runs shell commands, enables SSH, forward
 ports into the guest, and drives its screen.
 
 Android screen recordings include speaker audio by default. Pass
-`&android.RecordingOptions{Audio: limrun.Bool(false)}` for silent video.
+`&android.RecordingOptions{Audio: limrun.BoolPtr(false)}` for silent video.
 `StartSpeakerRecording(ctx, &android.SpeakerRecordingOptions{RecordingID: "run-1"})`
 records speaker output alone, even without a live viewer. Stop and download the
 48 kHz mono WAV with
