@@ -60,10 +60,21 @@ type XcodeBuildExecRequestReactNative struct {
 	ExpoForcePrebuild *bool   `json:"expoForcePrebuild,omitempty"`
 }
 
+// XcodeBuildExecRequestSigning takes the certificate either inline or as CertificateSecret,
+// never both. Profiles may come inline, from secrets, or both.
 type XcodeBuildExecRequestSigning struct {
 	CertificateP12Base64       *string  `json:"certificateP12Base64,omitempty"`
 	CertificatePassword        *string  `json:"certificatePassword,omitempty"`
 	ProvisioningProfilesBase64 []string `json:"provisioningProfilesBase64,omitempty"`
+	// CertificateSecret is a secret ID or name/<exact name> the build reads itself. Its value is
+	// the JSON saved for an appleCertificate: certificateP12Base64 and, when the p12 has one,
+	// certificatePassword. The instance role needs secret:<target>:read. Requires a server with
+	// credential secret support.
+	CertificateSecret *string `json:"certificateSecret,omitempty"`
+	// ProvisioningProfileSecrets name secrets saved for appleProvisioningProfile; the build adds
+	// each provisioningProfileBase64 to the inline profiles. The instance role needs
+	// secret:<target>:read for each.
+	ProvisioningProfileSecrets []string `json:"provisioningProfileSecrets,omitempty"`
 }
 
 // XcodeBuildExecRequestCloudSigning takes the App Store Connect team key either inline

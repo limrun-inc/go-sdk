@@ -10,6 +10,7 @@ func TestCredentialSecretsMarshalWithoutInlineFields(t *testing.T) {
 	ascKey := "name/VMBY3VYW4U/APP_STORE_CONNECT_API_KEY"
 	uploadKey := "name/com.example.app/ANDROID_UPLOAD_KEY"
 	play := "name/GOOGLE_PLAY_OAUTH"
+	certificate := "name/TEAM/DISTRIBUTION"
 	for _, tc := range []struct {
 		value any
 		want  string
@@ -18,6 +19,8 @@ func TestCredentialSecretsMarshalWithoutInlineFields(t *testing.T) {
 			`{"method":"app-store-connect","teamId":"VMBY3VYW4U","apiKeySecret":"name/VMBY3VYW4U/APP_STORE_CONNECT_API_KEY"}`},
 		{AppStoreUploadConfig{APIKeySecret: &ascKey}, `{"apiKeySecret":"name/VMBY3VYW4U/APP_STORE_CONNECT_API_KEY"}`},
 		{GradleSigningConfig{KeystoreSecret: &uploadKey}, `{"keystoreSecret":"name/com.example.app/ANDROID_UPLOAD_KEY"}`},
+		{XcodeBuildExecRequestSigning{CertificateSecret: &certificate, ProvisioningProfileSecrets: []string{"name/TEAM/profile"}},
+			`{"certificateSecret":"name/TEAM/DISTRIBUTION","provisioningProfileSecrets":["name/TEAM/profile"]}`},
 		{GradlePlaystoreConfig{CredentialsSecret: &play}, `{"credentialsSecret":"name/GOOGLE_PLAY_OAUTH"}`},
 	} {
 		got, err := json.Marshal(tc.value)
