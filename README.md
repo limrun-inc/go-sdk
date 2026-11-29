@@ -150,8 +150,9 @@ For direct connections, use `ios.NewClient(apiURL, token)` or
 `android.NewClient(apiURL, token)` from `websocket/ios` or `websocket/android`.
 Xcode and Gradle instance services also provide `CreateClient`, with build
 operations defined in the `build` package. `MacosInstances.CreateClient` returns
-a client from the `macos` package that runs shell commands, enables SSH, forwards
-ports into the guest, and drives its screen.
+a client from the `macos` package that runs shell commands, syncs folders and
+moves files in and out of the guest, enables SSH, forwards ports into the guest,
+and drives its screen.
 
 Android screen recordings include speaker audio by default. Pass
 `&android.RecordingOptions{Audio: limrun.BoolPtr(false)}` for silent video.
