@@ -12,18 +12,20 @@ type XcodeBuildExecRequest struct {
 	BuildSettings map[string]string                  `json:"buildSettings,omitempty"`
 	Env           []string                           `json:"env,omitempty"`
 	GitInit       *bool                              `json:"gitInit,omitempty"`
-	// HotReload builds a Debug iOS simulator app whose Swift code later builds can replace
-	// while it runs. When a later build with it changed only Swift code, the app on the
-	// attached simulator shows the edit as the build ends and keeps its state; any other
-	// build is installed and launched as usual. Lines starting with "Hot reload:" in the
-	// build output say which happened.
+	// HotReload builds a Debug app whose Swift code later builds can replace while it runs:
+	// an iOS simulator app on the attached simulator or, with the macosx sdk, a Mac app on
+	// the attached macOS instance. When a later build with it changed only Swift code, the
+	// running app shows the edit as the build ends and keeps its state; any other build is
+	// installed and launched as usual. Lines starting with "Hot reload:" in the build output
+	// say which happened.
 	//
-	// It needs an attached simulator; without one the build is a normal Debug build. Only the
-	// iphonesimulator sdk and the Debug configuration are supported, and the configuration
-	// defaults to Debug. React Native and Expo projects are built normally: Fast Refresh
-	// already shows their JavaScript edits. Code that already ran, such as app startup, and
-	// closures created before a reload keep their old behavior until the app restarts. Older
-	// limbuild servers ignore it.
+	// It needs the simulator or macOS instance to be attached; without it the build is a
+	// normal Debug build. Only the iphonesimulator and macosx sdks and the Debug configuration
+	// are supported, and the configuration defaults to Debug. React Native and Expo projects
+	// are built normally: Fast Refresh already shows their JavaScript edits. Code that
+	// already ran, such as app startup, and closures created before a reload keep their old
+	// behavior until the app restarts. Older limbuild servers ignore it; one that reloads
+	// simulator apps only refuses it for the macosx sdk.
 	HotReload          *bool                                    `json:"hotReload,omitempty"`
 	LogProcessor       *string                                  `json:"logProcessor,omitempty"`
 	AssetUpload        *AssetUpload                             `json:"assetUpload,omitempty"`

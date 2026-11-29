@@ -279,8 +279,8 @@ func (c *XcodeClient) Xcodebuild(ctx context.Context, settings *XcodeProjectConf
 		if hotReload && settings.Configuration != nil && *settings.Configuration == "Release" {
 			return nil, errors.New("hotReload is only supported for Debug builds")
 		}
-		if hotReload && settings.SDK != nil && *settings.SDK != "iphonesimulator" {
-			return nil, errors.New("hotReload requires the iphonesimulator sdk")
+		if hotReload && settings.SDK != nil && *settings.SDK != "iphonesimulator" && *settings.SDK != "macosx" {
+			return nil, errors.New("hotReload requires the iphonesimulator or macosx sdk")
 		}
 		if len(settings.OnlyTesting) > 0 && len(settings.SkipTesting) > 0 {
 			return nil, errors.New("onlyTesting and skipTesting are mutually exclusive; pass one")
