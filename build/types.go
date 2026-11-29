@@ -66,13 +66,19 @@ type XcodeBuildExecRequestSigning struct {
 	ProvisioningProfilesBase64 []string `json:"provisioningProfilesBase64,omitempty"`
 }
 
+// XcodeBuildExecRequestCloudSigning takes the App Store Connect team key either inline
+// (APIKeyID, APIIssuerID and APIPrivateKeyBase64) or as APIKeySecret, never both.
 type XcodeBuildExecRequestCloudSigning struct {
-	Method              string            `json:"method"`
-	TeamID              string            `json:"teamId"`
-	APIKeyID            string            `json:"apiKeyId"`
-	APIIssuerID         string            `json:"apiIssuerId"`
-	APIPrivateKeyBase64 string            `json:"apiPrivateKeyBase64"`
-	Entitlements        map[string]string `json:"entitlements,omitempty"`
+	Method              string `json:"method"`
+	TeamID              string `json:"teamId"`
+	APIKeyID            string `json:"apiKeyId,omitempty"`
+	APIIssuerID         string `json:"apiIssuerId,omitempty"`
+	APIPrivateKeyBase64 string `json:"apiPrivateKeyBase64,omitempty"`
+	// APIKeySecret is a secret ID or name/<exact name> the build reads itself. Its value is the
+	// JSON saved for an appStoreConnectApiKey: keyId, issuerId and privateKeyP8Base64. The
+	// instance role needs secret:<target>:read. Requires a server with credential secret support.
+	APIKeySecret *string           `json:"apiKeySecret,omitempty"`
+	Entitlements map[string]string `json:"entitlements,omitempty"`
 }
 
 type XcodeBuildExecRequestAdditionalMetadata struct {
@@ -92,11 +98,17 @@ type GradleReactNativeConfig struct {
 	Architectures []GradleAndroidABI `json:"architectures,omitempty"`
 }
 
+// GradleSigningConfig takes the upload key either inline or as KeystoreSecret, never both.
 type GradleSigningConfig struct {
-	KeystoreBase64   string `json:"keystoreBase64"`
-	KeystorePassword string `json:"keystorePassword"`
-	KeyAlias         string `json:"keyAlias"`
-	KeyPassword      string `json:"keyPassword"`
+	KeystoreBase64   string `json:"keystoreBase64,omitempty"`
+	KeystorePassword string `json:"keystorePassword,omitempty"`
+	KeyAlias         string `json:"keyAlias,omitempty"`
+	KeyPassword      string `json:"keyPassword,omitempty"`
+	// KeystoreSecret is a secret ID or name/<exact name> the build reads itself. Its value is the
+	// JSON saved for an androidSigningKey: keystoreBase64, keystorePassword, keyAlias and
+	// keyPassword. The instance role needs secret:<target>:read. Requires a server with
+	// credential secret support.
+	KeystoreSecret *string `json:"keystoreSecret,omitempty"`
 }
 
 type GradleBuildExecRequest struct {
@@ -120,6 +132,11 @@ type GradleBuildExecRequestAdditionalMetadata struct {
 type GradlePlaystoreConfig struct {
 	AccessToken              *string `json:"accessToken,omitempty"`
 	ServiceAccountJsonBase64 *string `json:"serviceAccountJsonBase64,omitempty"`
+	// CredentialsSecret is a secret ID or name/<exact name> the build reads itself: either
+	// serviceAccountJsonBase64, or clientId, clientSecret and refreshToken from a Google
+	// sign-in, which the build refreshes. Exactly one of AccessToken, ServiceAccountJsonBase64
+	// and CredentialsSecret must be set. The instance role needs secret:<target>:read.
+	CredentialsSecret        *string `json:"credentialsSecret,omitempty"`
 	Track                    *string `json:"track,omitempty"`
 	ReleaseStatus            *string `json:"releaseStatus,omitempty"`
 	PackageName              *string `json:"packageName,omitempty"`
@@ -190,11 +207,18 @@ type PlaystoreEvent struct {
 	Message     *string  `json:"message,omitempty"`
 }
 
+// AppStoreUploadConfig takes the App Store Connect key either inline or as APIKeySecret,
+// never both.
 type AppStoreUploadConfig struct {
-	AppID                    *string  `json:"appId,omitempty"`
-	APIKeyID                 string   `json:"apiKeyId"`
-	APIIssuerID              *string  `json:"apiIssuerId,omitempty"`
-	APIPrivateKeyBase64      string   `json:"apiPrivateKeyBase64"`
+	AppID               *string `json:"appId,omitempty"`
+	APIKeyID            string  `json:"apiKeyId,omitempty"`
+	APIIssuerID         *string `json:"apiIssuerId,omitempty"`
+	APIPrivateKeyBase64 string  `json:"apiPrivateKeyBase64,omitempty"`
+	// APIKeySecret is a secret ID or name/<exact name> the build reads itself. Its value is the
+	// JSON saved for an appStoreConnectApiKey: keyId, privateKeyP8Base64 and, for team keys,
+	// issuerId. The instance role needs secret:<target>:read. Requires a server with credential
+	// secret support.
+	APIKeySecret             *string  `json:"apiKeySecret,omitempty"`
 	WaitTimeoutSeconds       *float64 `json:"waitTimeoutSeconds,omitempty"`
 	AutoIncrementBuildNumber *bool    `json:"autoIncrementBuildNumber,omitempty"`
 }
