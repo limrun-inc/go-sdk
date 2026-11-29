@@ -30,17 +30,21 @@ func TestXcodebuildSendsHotReload(t *testing.T) {
 	defer srv.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	scheme, on := "Demo", true
-	p, err := NewXcodeClient(srv.URL, "test").Xcodebuild(ctx, &XcodeProjectConfig{Scheme: &scheme},
-		&XcodeBuildOptions{XcodeBuildExecRequest: XcodeBuildExecRequest{HotReload: &on}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.Wait(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if string(sent["hotReload"]) != "true" {
-		t.Fatalf("hotReload on the wire = %s, want true", sent["hotReload"])
+	scheme, mac, on := "Demo", "macosx", true
+	// With no sdk the server picks one; macosx is the Mac app on an attached macOS instance.
+	for name, settings := range map[string]*XcodeProjectConfig{"default sdk": {Scheme: &scheme}, "macosx": {Scheme: &scheme, SDK: &mac}} {
+		sent = nil
+		p, err := NewXcodeClient(srv.URL, "test").Xcodebuild(ctx, settings,
+			&XcodeBuildOptions{XcodeBuildExecRequest: XcodeBuildExecRequest{HotReload: &on}})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if _, err := p.Wait(ctx); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if string(sent["hotReload"]) != "true" {
+			t.Fatalf("%s: hotReload on the wire = %s, want true", name, sent["hotReload"])
+		}
 	}
 }
 
@@ -55,8 +59,8 @@ func TestXcodebuildRejectsHotReloadOutsideDebugSimulatorBuilds(t *testing.T) {
 		want     string
 	}{
 		"Release":         {XcodeProjectConfig{Configuration: &release}, "hotReload is only supported for Debug builds"},
-		"device sdk":      {XcodeProjectConfig{SDK: &device}, "hotReload requires the iphonesimulator sdk"},
-		"other simulator": {XcodeProjectConfig{SDK: &watch}, "hotReload requires the iphonesimulator sdk"},
+		"device sdk":      {XcodeProjectConfig{SDK: &device}, "hotReload requires the iphonesimulator or macosx sdk"},
+		"other simulator": {XcodeProjectConfig{SDK: &watch}, "hotReload requires the iphonesimulator or macosx sdk"},
 	} {
 		_, err := NewXcodeClient(srv.URL, "test").Xcodebuild(context.Background(), &tc.settings,
 			&XcodeBuildOptions{XcodeBuildExecRequest: XcodeBuildExecRequest{HotReload: &on}})
