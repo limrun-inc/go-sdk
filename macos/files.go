@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -13,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/klauspost/compress/zstd"
 	"github.com/limrun-inc/go-sdk/internal/pull"
 	"github.com/limrun-inc/go-sdk/syncfolder"
 )
@@ -132,8 +135,38 @@ func (c *Client) PushFile(ctx context.Context, localPath, remotePath string) (st
 	if remotePath == "" {
 		return "", errors.New("remotePath must not be empty")
 	}
-	remote, err := c.http.Upload(ctx, c.http.URL+"/files?"+url.Values{"path": {remotePath}}.Encode(), localPath)
-	return remote, withReason(err)
+	f, err := os.Open(localPath)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	// The file goes compressed as it is read, so neither it nor its compressed
+	// form is held in memory.
+	body, writer := io.Pipe()
+	go func() {
+		encoder, err := zstd.NewWriter(writer, zstd.WithEncoderLevel(zstd.EncoderLevelFromZstd(3)))
+		if err == nil {
+			_, err = io.Copy(encoder, f)
+			if closeErr := encoder.Close(); err == nil {
+				err = closeErr
+			}
+		}
+		writer.CloseWithError(err)
+	}()
+	defer body.Close()
+	header := http.Header{"Content-Type": {"application/octet-stream"}, "Content-Encoding": {"zstd"}}
+	res, err := c.http.DoWithHeader(ctx, http.MethodPut, c.http.URL+"/files?"+url.Values{"path": {remotePath}}.Encode(), body, header, -1)
+	if err != nil {
+		return "", withReason(err)
+	}
+	defer res.Body.Close()
+	var result struct {
+		Path string `json:"path"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&result); err != nil {
+		return "", err
+	}
+	return result.Path, nil
 }
 
 // Pull downloads a guest file or folder to localPath. A folder arrives as a
@@ -148,12 +181,12 @@ func (c *Client) Pull(ctx context.Context, remotePath, localPath string) (*PullR
 	if err != nil {
 		return nil, err
 	}
-	res, err := c.http.Do(ctx, http.MethodGet, c.http.URL+"/files?"+url.Values{"path": {remotePath}, "archive": {"tar"}}.Encode(), nil, "", -1)
+	res, err := c.http.Do(ctx, http.MethodGet, c.http.URL+"/files?"+url.Values{"path": {remotePath}}.Encode()+"&"+pull.Query, nil, "", -1)
 	if err != nil {
 		return nil, withReason(err)
 	}
 	defer res.Body.Close()
-	return pull.Save(res.Body, res.Header.Get("Content-Type"), target)
+	return pull.Save(res.Body, res.Header, target)
 }
 
 // ListFiles lists a guest folder, the guest user's home when path is empty.

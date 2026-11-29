@@ -126,7 +126,7 @@ func (c *Client) Pull(ctx context.Context, name, localPath string, target *Conta
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u+"&archive=tar", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u+"&"+pull.Query, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +140,7 @@ func (c *Client) Pull(ctx context.Context, name, localPath string, target *Conta
 		body, _ := io.ReadAll(res.Body)
 		return nil, direct.ResponseError("GET "+req.URL.Path, res, string(body))
 	}
-	return pull.Save(res.Body, res.Header.Get("Content-Type"), dst)
+	return pull.Save(res.Body, res.Header, dst)
 }
 func (c *Client) ListFiles(ctx context.Context, path string, target *ContainerTargetOptions) ([]FileEntry, error) {
 	key := "path"

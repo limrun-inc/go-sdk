@@ -168,7 +168,12 @@ func TestFileRoutes(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.Method == http.MethodPut && r.URL.Path == "/files":
-			b, _ := io.ReadAll(r.Body)
+			if r.Header.Get("Content-Encoding") != "zstd" {
+				t.Errorf("Content-Encoding = %q", r.Header.Get("Content-Encoding"))
+			}
+			decoder, _ := zstd.NewReader(r.Body)
+			b, _ := io.ReadAll(decoder)
+			decoder.Close()
 			pushed = string(b)
 			_, _ = w.Write([]byte(`{"path":"/Users/limrun/Desktop/notes.txt"}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/files/list":
@@ -251,8 +256,13 @@ func TestPullWritesAFileOrUnpacksAFolder(t *testing.T) {
 		requests = append(requests, r.URL.RequestURI())
 		switch r.URL.Query().Get("path") {
 		case "sync/project":
+			// The folder comes compressed, as the guest sends it; the file below
+			// comes as a server that predates compression sends it.
 			w.Header().Set("Content-Type", "application/x-tar")
-			_, _ = w.Write(folder)
+			w.Header().Set("X-Limrun-Compression", "zstd")
+			encoder, _ := zstd.NewWriter(w)
+			_, _ = encoder.Write(folder)
+			encoder.Close()
 		case "evil":
 			w.Header().Set("Content-Type", "application/x-tar")
 			_, _ = w.Write(malicious)
@@ -311,11 +321,11 @@ func TestPullWritesAFileOrUnpacksAFolder(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 	want := []string{
-		"/files?archive=tar&path=Library%2FLogs%2Fapp.log",
-		"/files?archive=tar&path=sync%2Fproject",
-		"/files?archive=tar&path=Library%2FLogs%2Fapp.log",
-		"/files?archive=tar&path=evil",
-		"/files?archive=tar&path=%2Fmissing",
+		"/files?path=Library%2FLogs%2Fapp.log&archive=tar&compression=zstd",
+		"/files?path=sync%2Fproject&archive=tar&compression=zstd",
+		"/files?path=Library%2FLogs%2Fapp.log&archive=tar&compression=zstd",
+		"/files?path=evil&archive=tar&compression=zstd",
+		"/files?path=%2Fmissing&archive=tar&compression=zstd",
 	}
 	if !reflect.DeepEqual(requests, want) {
 		t.Errorf("requests =\n%v\nwant\n%v", requests, want)

@@ -9,15 +9,27 @@ import (
 	"io"
 	"io/fs"
 	"mime"
+	"net/http"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 // TarContentType is the Content-Type of a folder sent as a tar.
 const TarContentType = "application/x-tar"
+
+// CompressionHeader says a pull's body is compressed, "zstd" being the one
+// value. A pull asks for it with compression=zstd; a server that predates it
+// sends neither the header nor a compressed body. It is not Content-Encoding,
+// so no HTTP client decodes the body on its own.
+const CompressionHeader = "X-Limrun-Compression"
+
+// Query is the query a pull adds to its URL: a folder as a tar, compressed.
+const Query = "archive=tar&compression=zstd"
 
 // Result is what a pull wrote.
 type Result struct {
@@ -50,9 +62,22 @@ func Target(remote, local string) (string, error) {
 
 // Save writes a pull's response body to target: it unpacks a tar into the
 // folder target, and writes anything else to the file target, through a
-// temporary file it renames into place.
-func Save(body io.Reader, contentType, target string) (*Result, error) {
-	media, _, _ := mime.ParseMediaType(contentType)
+// temporary file it renames into place. A body the header says is
+// zstd-compressed is decompressed first.
+func Save(body io.Reader, header http.Header, target string) (*Result, error) {
+	switch c := header.Get(CompressionHeader); c {
+	case "":
+	case "zstd":
+		decoder, err := zstd.NewReader(body)
+		if err != nil {
+			return nil, err
+		}
+		defer decoder.Close()
+		body = decoder
+	default:
+		return nil, fmt.Errorf("the pull's body is compressed with %q, which this SDK cannot read", c)
+	}
+	media, _, _ := mime.ParseMediaType(header.Get("Content-Type"))
 	if media == TarContentType {
 		if err := os.MkdirAll(target, 0o755); err != nil {
 			return nil, err
@@ -92,10 +117,11 @@ func writeFile(body io.Reader, target string) error {
 }
 
 // Unpack extracts a tar into dir, an existing folder. Entries are relative to
-// dir: an absolute name, a name with a ".." component, or a symlink pointing
-// outside dir fails the unpack. Symlinks are created after every file and
-// folder, and nothing is written through a symlink already on disk. Entries
-// other than files, folders and symlinks are skipped.
+// dir: an absolute name or a name with a ".." component fails the unpack.
+// Symlinks keep their targets, as tar keeps them, wherever they point: they are
+// created after every file and folder, and nothing is written through a
+// symlink, so a target outside dir is never written to. Entries other than
+// files, folders and symlinks are skipped.
 func Unpack(r io.Reader, dir string) error {
 	type link struct{ name, target string }
 	type folder struct {
@@ -136,8 +162,8 @@ func Unpack(r io.Reader, dir string) error {
 				return err
 			}
 		case tar.TypeSymlink:
-			if err := checkLink(name, hdr.Linkname); err != nil {
-				return err
+			if hdr.Linkname == "" {
+				return fmt.Errorf("the tar has a symlink %q without a target", name)
 			}
 			links = append(links, link{name, hdr.Linkname})
 		}
@@ -187,19 +213,6 @@ func entryName(raw string) (string, error) {
 		return "", fmt.Errorf("the tar has an entry outside its folder: %q", raw)
 	}
 	return name, nil
-}
-
-// checkLink fails for a symlink whose target is absolute or resolves outside
-// the root.
-func checkLink(name, target string) error {
-	if target == "" || path.IsAbs(target) || filepath.IsAbs(target) {
-		return fmt.Errorf("the tar has a symlink %q with an absolute target %q", name, target)
-	}
-	resolved := path.Clean(path.Join(path.Dir(name), target))
-	if resolved == ".." || strings.HasPrefix(resolved, "../") || resolved != "." && !filepath.IsLocal(filepath.FromSlash(resolved)) {
-		return fmt.Errorf("the tar has a symlink %q pointing outside its folder: %q", name, target)
-	}
-	return nil
 }
 
 // makeDirs creates the folders of rel under root, one component at a time,

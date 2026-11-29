@@ -3,6 +3,7 @@ package pull
 import (
 	"archive/tar"
 	"bytes"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -71,7 +72,7 @@ func TestSaveUnpacksATar(t *testing.T) {
 		tarEntry{name: "top.txt", body: "top"},
 		tarEntry{name: "sub/up", link: "../top.txt"},
 	)
-	got, err := Save(bytes.NewReader(archive), "application/x-tar", target)
+	got, err := Save(bytes.NewReader(archive), http.Header{"Content-Type": {"application/x-tar"}}, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +101,7 @@ func TestSaveUnpacksATar(t *testing.T) {
 
 func TestSaveWritesAFile(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "a", "b.txt")
-	got, err := Save(strings.NewReader("hello"), "application/octet-stream", target)
+	got, err := Save(strings.NewReader("hello"), http.Header{"Content-Type": {"application/octet-stream"}}, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +113,7 @@ func TestSaveWritesAFile(t *testing.T) {
 	os.WriteFile(other, []byte("keep"), 0o644)
 	os.Remove(target)
 	os.Symlink(other, target)
-	if _, err := Save(strings.NewReader("again"), "", target); err != nil {
+	if _, err := Save(strings.NewReader("again"), http.Header{}, target); err != nil {
 		t.Fatal(err)
 	}
 	if readFile(t, target) != "again" || readFile(t, other) != "keep" {
@@ -129,8 +130,6 @@ func TestUnpackRejectsEntriesOutsideTheFolder(t *testing.T) {
 		"dot-dot":         {name: "../evil", body: "x"},
 		"nested dot-dot":  {name: "a/../../evil", body: "x"},
 		"absolute":        {name: "/tmp/evil", body: "x"},
-		"absolute link":   {name: "l", link: "/etc/passwd"},
-		"escaping link":   {name: "a/l", link: "../../outside"},
 		"dot-dot dir":     {name: "../d/", dir: true},
 		"dot-dot symlink": {name: "../l", link: "x"},
 	} {
@@ -198,6 +197,24 @@ func TestTarget(t *testing.T) {
 	for _, remote := range []string{"~", "/", "..", ""} {
 		if _, err := Target(remote, dir); err == nil {
 			t.Errorf("Target(%q, dir) wants an error", remote)
+		}
+	}
+}
+
+func TestUnpackKeepsLinksThatPointAnywhere(t *testing.T) {
+	dir := t.TempDir()
+	tarball := makeTar(t,
+		tarEntry{name: "abs", link: "/etc/hosts"},
+		tarEntry{name: "a/up", link: "../../outside"},
+		tarEntry{name: "a/f", body: "x"},
+	)
+	if err := Unpack(bytes.NewReader(tarball), dir); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"abs": "/etc/hosts", "a/up": "../../outside"} {
+		got, err := os.Readlink(filepath.Join(dir, filepath.FromSlash(name)))
+		if err != nil || got != want {
+			t.Errorf("%s -> %q, %v; want %q", name, got, err, want)
 		}
 	}
 }

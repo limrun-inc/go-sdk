@@ -89,9 +89,9 @@ func TestPullSendsArchiveAndUnpacksAFolder(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 	want := []string{
-		"/files?bundleId=com.example&containerType=data&name=Documents&archive=tar",
-		"/files?name=photo.jpg&archive=tar",
-		"/files?name=missing&archive=tar",
+		"/files?bundleId=com.example&containerType=data&name=Documents&archive=tar&compression=zstd",
+		"/files?name=photo.jpg&archive=tar&compression=zstd",
+		"/files?name=missing&archive=tar&compression=zstd",
 	}
 	if !reflect.DeepEqual(requests, want) {
 		t.Errorf("requests =\n%v\nwant\n%v", requests, want)
