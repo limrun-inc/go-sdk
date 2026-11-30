@@ -121,6 +121,16 @@ func TestSyncPostsToFolderSync(t *testing.T) {
 	if want := []string{"project", "/Users/limrun/work/app"}; !reflect.DeepEqual(paths, want) {
 		t.Errorf("paths = %v, want %v", paths, want)
 	}
+	// A shared cache still keeps each destination's basis apart: a new
+	// destination gets every file.
+	shared := t.TempDir()
+	if _, err := mac.Sync(ctx, local, &macos.SyncOptions{Destination: "one", BasisCacheDir: shared}); err != nil {
+		t.Fatal(err)
+	}
+	second, err := mac.Sync(ctx, local, &macos.SyncOptions{Destination: "two", BasisCacheDir: shared})
+	if err != nil || second.BytesSent != int64(len("package main")) {
+		t.Errorf("second destination = %+v, %v", second, err)
+	}
 	for i, want := range []string{"project", "app"} {
 		m := manifests[i]
 		if m.RootName != want || m.Install == nil || *m.Install {

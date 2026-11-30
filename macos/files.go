@@ -32,8 +32,9 @@ type SyncOptions struct {
 	// Watch keeps syncing local changes until ctx ends or StopWatching is called.
 	Watch bool
 	// BasisCacheDir holds the copy of what was last sent, which later syncs
-	// diff against. It defaults to a folder in the system's temporary
-	// directory, one per local folder and destination.
+	// diff against, in a folder per destination inside it. It defaults to a
+	// folder in the system's temporary directory, one per local folder and
+	// destination.
 	BasisCacheDir string
 	// Ignore leaves out files and folders besides those .gitignore files
 	// leave out; Include brings back ones they leave out. Both take a path
@@ -93,14 +94,17 @@ func (c *Client) Sync(ctx context.Context, localPath string, opts *SyncOptions) 
 	if destination == "" || rootName == "." || rootName == ".." || rootName == "~" {
 		return nil, fmt.Errorf("destination %q does not name a folder", o.Destination)
 	}
-	cache := o.BasisCacheDir
-	if cache == "" {
-		_, dir, err := syncfolder.BasisCache(local, "")
-		if err != nil {
-			return nil, err
-		}
-		sum := sha1.Sum([]byte(destination))
-		cache = dir + "-" + hex.EncodeToString(sum[:4])
+	// Each destination gets a cache of its own, under BasisCacheDir when it is
+	// given: a basis describes what one guest folder holds.
+	_, cache, err := syncfolder.BasisCache(local, o.BasisCacheDir)
+	if err != nil {
+		return nil, err
+	}
+	sum := sha1.Sum([]byte(destination))
+	if o.BasisCacheDir != "" {
+		cache = filepath.Join(cache, hex.EncodeToString(sum[:4]))
+	} else {
+		cache = cache + "-" + hex.EncodeToString(sum[:4])
 	}
 	nested := true
 	ignore, err := syncfolder.CreateIgnore(local, syncfolder.IgnoreOptions{BasisCacheDir: cache, NestedGitignore: &nested, Additional: o.Ignore, Include: o.Include, Log: c.log})
