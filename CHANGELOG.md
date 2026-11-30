@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.16.0](https://github.com/limrun-inc/go-sdk/compare/v0.15.0...v0.16.0) (2026-11-30)
+
+
+### Features
+
+* **android:** stream app performance samples ([#59](https://github.com/limrun-inc/go-sdk/issues/59)) ([31deb32](https://github.com/limrun-inc/go-sdk/commit/31deb3247b72ffaad57942f52d6714507710b02e))
+* **macos:** install Mac apps on a running instance ([#58](https://github.com/limrun-inc/go-sdk/issues/58)) ([689a104](https://github.com/limrun-inc/go-sdk/commit/689a104e69c64439096e22cf971cbcb5a12980bb))
+
 ## [0.15.0](https://github.com/limrun-inc/go-sdk/compare/v0.14.0...v0.15.0) (2026-11-30)
 
 
