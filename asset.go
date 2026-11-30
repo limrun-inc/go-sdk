@@ -97,14 +97,14 @@ type Asset struct {
 	Md5 string `json:"md5"`
 	// Deprecated: alias of platform, always mirrors it. Use platform instead.
 	//
-	// Any of "ios", "android", "xcode".
+	// Any of "ios", "android", "xcode", "macos".
 	//
 	// Deprecated: deprecated
 	Os AssetOs `json:"os"`
 	// The platform this asset is for. If not set, the asset is available for all
 	// platforms.
 	//
-	// Any of "ios", "android", "xcode".
+	// Any of "ios", "android", "xcode", "macos".
 	Platform          AssetPlatform `json:"platform"`
 	SignedDownloadURL string        `json:"signedDownloadUrl"`
 	SignedUploadURL   string        `json:"signedUploadUrl"`
@@ -183,6 +183,7 @@ const (
 	AssetOsIos     AssetOs = "ios"
 	AssetOsAndroid AssetOs = "android"
 	AssetOsXcode   AssetOs = "xcode"
+	AssetOsMacos   AssetOs = "macos"
 )
 
 // The platform this asset is for. If not set, the asset is available for all
@@ -193,6 +194,7 @@ const (
 	AssetPlatformIos     AssetPlatform = "ios"
 	AssetPlatformAndroid AssetPlatform = "android"
 	AssetPlatformXcode   AssetPlatform = "xcode"
+	AssetPlatformMacos   AssetPlatform = "macos"
 )
 
 type AssetGetOrNewResponse struct {
@@ -206,7 +208,7 @@ type AssetGetOrNewResponse struct {
 	ExpiresAt time.Time `json:"expiresAt" format:"date-time"`
 	// Returned only if there is a corresponding file uploaded already.
 	Md5 string `json:"md5"`
-	// Any of "ios", "android", "xcode".
+	// Any of "ios", "android", "xcode", "macos".
 	Platform AssetGetOrNewResponsePlatform `json:"platform"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
@@ -243,6 +245,7 @@ const (
 	AssetGetOrNewResponsePlatformIos     AssetGetOrNewResponsePlatform = "ios"
 	AssetGetOrNewResponsePlatformAndroid AssetGetOrNewResponsePlatform = "android"
 	AssetGetOrNewResponsePlatformXcode   AssetGetOrNewResponsePlatform = "xcode"
+	AssetGetOrNewResponsePlatformMacos   AssetGetOrNewResponsePlatform = "macos"
 )
 
 type AssetListParams struct {
@@ -335,7 +338,7 @@ type AssetGetOrNewParams struct {
 	Ttl param.Opt[string] `json:"ttl,omitzero"`
 	// Any of "App", "Keychain".
 	Kind AssetGetOrNewParamsKind `json:"kind,omitzero"`
-	// Any of "ios", "android", "xcode".
+	// Any of "ios", "android", "xcode", "macos".
 	Platform AssetGetOrNewParamsPlatform `json:"platform,omitzero"`
 	paramObj
 }
@@ -361,6 +364,7 @@ const (
 	AssetGetOrNewParamsPlatformIos     AssetGetOrNewParamsPlatform = "ios"
 	AssetGetOrNewParamsPlatformAndroid AssetGetOrNewParamsPlatform = "android"
 	AssetGetOrNewParamsPlatformXcode   AssetGetOrNewParamsPlatform = "xcode"
+	AssetGetOrNewParamsPlatformMacos   AssetGetOrNewParamsPlatform = "macos"
 )
 
 type AssetUpdateParams struct {
