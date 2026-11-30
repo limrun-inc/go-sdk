@@ -266,6 +266,14 @@ func (c *Client) StreamEventCapture(ctx context.Context) *session.Stream[session
 	return session.StartStream[session.Event](ctx, c.http.HTTPClient, c.http.URL+"/session/events/events", c.http.Token)
 }
 
+// StreamPerformance tails the running apps' samples, about once a second; no
+// capture is needed. On connect the instance replays its recent samples, so a
+// late subscriber still sees history. A runtime from before app performance
+// answers 404.
+func (c *Client) StreamPerformance(ctx context.Context) *session.Stream[session.PerformanceSample] {
+	return session.StartStream[session.PerformanceSample](ctx, c.http.HTTPClient, c.http.URL+"/session/performance/events", c.http.Token)
+}
+
 // StartSpeakerRecording captures device speaker output even without a live viewer.
 func (c *Client) StartSpeakerRecording(ctx context.Context, opts *SpeakerRecordingOptions) (string, error) {
 	params := map[string]any{}

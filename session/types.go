@@ -69,6 +69,8 @@ type PerformanceThread struct {
 
 // PerformanceSample is one running app's resource use at one moment. Rates cover the second
 // since the previous sample of the same process, so a process's first sample has none.
+// On Android only an app's main process is sampled, the footprint is its anonymous and shared
+// memory in RAM plus swap, the peak is the highest sampled footprint, and disk rates are absent.
 type PerformanceSample struct {
 	// TS is epoch milliseconds, the same clock as LogLine.
 	TS       float64 `json:"ts"`
