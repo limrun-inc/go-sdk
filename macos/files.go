@@ -27,7 +27,7 @@ import (
 // SyncOptions configures Sync.
 type SyncOptions struct {
 	// Destination is the guest folder the local folder syncs into. It defaults
-	// to sync/<local folder's name> in the guest user's home.
+	// to the local folder's name in the guest user's home, ~/<name>.
 	Destination string
 	// Watch keeps syncing local changes until ctx ends or StopWatching is called.
 	Watch bool
@@ -87,7 +87,7 @@ func (c *Client) Sync(ctx context.Context, localPath string, opts *SyncOptions) 
 	}
 	destination := strings.TrimRight(o.Destination, "/")
 	if o.Destination == "" {
-		destination = "sync/" + filepath.Base(local)
+		destination = filepath.Base(local)
 	}
 	rootName := path.Base(destination)
 	if destination == "" || rootName == "." || rootName == ".." || rootName == "~" {

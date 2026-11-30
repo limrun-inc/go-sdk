@@ -112,13 +112,13 @@ func TestSyncPostsToFolderSync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Destination != "sync/project" || result.BytesSent != int64(len("package main")) || result.StopWatching != nil || completed != 1 {
+	if result.Destination != "project" || result.BytesSent != int64(len("package main")) || result.StopWatching != nil || completed != 1 {
 		t.Errorf("result = %+v, completed = %d", result, completed)
 	}
 	if _, err := mac.Sync(ctx, local, &macos.SyncOptions{Destination: "/Users/limrun/work/app/", BasisCacheDir: t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"sync/project", "/Users/limrun/work/app"}; !reflect.DeepEqual(paths, want) {
+	if want := []string{"project", "/Users/limrun/work/app"}; !reflect.DeepEqual(paths, want) {
 		t.Errorf("paths = %v, want %v", paths, want)
 	}
 	for i, want := range []string{"project", "app"} {
