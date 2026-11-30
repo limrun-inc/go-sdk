@@ -580,6 +580,62 @@ func (c *Client) LaunchApp(ctx context.Context, app string, opts *LaunchAppOptio
 	return &out, nil
 }
 
+// InstallAppOptions configures InstallApp.
+type InstallAppOptions struct {
+	// MD5 is the archive's checksum, which the instance checks the download against.
+	MD5 string
+	// LaunchMode opens the app once installed. Leave it empty to install the app
+	// closed, for example to launch it with LaunchApp and its own environment. A
+	// copy that runs stops while the new one installs, so either mode starts the
+	// new copy.
+	LaunchMode LaunchMode
+}
+
+// InstallAppResult is the app InstallApp installed.
+type InstallAppResult struct {
+	BundleID string `json:"bundleId"`
+	// URL is the supplied URL, when installed from one.
+	URL string `json:"url,omitempty"`
+	// AssetName is the supplied asset name, when installed from one.
+	AssetName string `json:"assetName,omitempty"`
+}
+
+// InstallApp installs a Mac app into the guest user's ~/Applications from a
+// tar.gz or zip of one .app bundle at url, such as the asset
+// `lim xcode build --sdk macosx --upload` publishes.
+func (c *Client) InstallApp(ctx context.Context, url string, opts *InstallAppOptions) (*InstallAppResult, error) {
+	if url == "" {
+		return nil, errors.New("url must not be empty")
+	}
+	return c.installApp(ctx, map[string]any{"url": url}, opts)
+}
+
+// InstallAppByName installs an app by its exact asset name, which the instance
+// resolves with its role's asset read permission.
+func (c *Client) InstallAppByName(ctx context.Context, assetName string, opts *InstallAppOptions) (*InstallAppResult, error) {
+	if assetName == "" {
+		return nil, errors.New("assetName must not be empty")
+	}
+	return c.installApp(ctx, map[string]any{"assetName": assetName}, opts)
+}
+
+// installApp sends limulator's appInstallation, which the instance takes for a Mac app.
+func (c *Client) installApp(ctx context.Context, params map[string]any, opts *InstallAppOptions) (*InstallAppResult, error) {
+	if opts != nil {
+		if opts.MD5 != "" {
+			params["md5"] = opts.MD5
+		}
+		if opts.LaunchMode != "" {
+			params["launchMode"] = opts.LaunchMode
+		}
+	}
+	var out InstallAppResult
+	if err := c.call(ctx, "appInstallation", params, &out, installAppTimeout); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // TerminateApp stops every process of an app. It succeeds when the app is not running.
 func (c *Client) TerminateApp(ctx context.Context, bundleID string) error {
 	return c.call(ctx, "terminateApp", map[string]string{"bundleId": bundleID}, nil, 0)
@@ -692,6 +748,8 @@ const (
 	recordingStopTimeout = 180 * time.Second
 	// A first launch or a relaunch can take longer than the default, as on iOS.
 	launchAppTimeout = 90 * time.Second
+	// installAppTimeout covers downloading the whole archive before the install.
+	installAppTimeout = 10 * time.Minute
 )
 
 // call sends a command on the signaling WebSocket and decodes its reply into out.

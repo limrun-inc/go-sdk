@@ -142,6 +142,12 @@ func replies(msg map[string]any) []map[string]any {
 		result["bundleId"], result["pid"], result["launched"] = "com.example.app", 42, true
 	case "appLogTail":
 		result["bundleId"], result["logs"] = msg["bundleId"], "one\ntwo"
+	case "appInstallation":
+		if msg["url"] == "https://storage.example/ios.tar.gz" {
+			result["error"] = "the asset holds no macOS app"
+			break
+		}
+		result["url"], result["assetName"], result["bundleId"] = msg["url"], msg["assetName"], "com.example.hello"
 	}
 	return []map[string]any{result}
 }
@@ -518,6 +524,36 @@ func TestRecordingsCapturesAndTrustedCAs(t *testing.T) {
 		`{"type":"stopEventCapture"}`,
 		`{"ttlSeconds":3600,"type":"startPerformanceCapture"}`,
 		`{"type":"stopPerformanceCapture"}`,
+	}
+	if got := signals(); !reflect.DeepEqual(got, want) {
+		t.Errorf("signals =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestInstallAppSendsAppInstallation(t *testing.T) {
+	ctx := context.Background()
+	srv, _, signals := guest(t)
+	mac := connect(t, srv.URL)
+	installed, err := mac.InstallApp(ctx, "https://storage.example/hello.tar.gz", &macos.InstallAppOptions{
+		MD5: "abc", LaunchMode: macos.RelaunchIfRunning,
+	})
+	if err != nil || *installed != (macos.InstallAppResult{BundleID: "com.example.hello", URL: "https://storage.example/hello.tar.gz"}) {
+		t.Fatalf("InstallApp = %+v, %v", installed, err)
+	}
+	named, err := mac.InstallAppByName(ctx, "preview/pr-1-macos", nil)
+	if err != nil || *named != (macos.InstallAppResult{BundleID: "com.example.hello", AssetName: "preview/pr-1-macos"}) {
+		t.Fatalf("InstallAppByName = %+v, %v", named, err)
+	}
+	if _, err := mac.InstallApp(ctx, "https://storage.example/ios.tar.gz", nil); err == nil || !strings.Contains(err.Error(), "the asset holds no macOS app") {
+		t.Fatalf("InstallApp of an iOS build = %v", err)
+	}
+	if _, err := mac.InstallApp(ctx, "", nil); err == nil {
+		t.Fatal("InstallApp accepted an empty URL")
+	}
+	want := []string{
+		`{"launchMode":"RelaunchIfRunning","md5":"abc","type":"appInstallation","url":"https://storage.example/hello.tar.gz"}`,
+		`{"assetName":"preview/pr-1-macos","type":"appInstallation"}`,
+		`{"type":"appInstallation","url":"https://storage.example/ios.tar.gz"}`,
 	}
 	if got := signals(); !reflect.DeepEqual(got, want) {
 		t.Errorf("signals =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
