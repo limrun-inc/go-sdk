@@ -3,12 +3,16 @@ package ios
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/limrun-inc/go-sdk/internal/direct"
+	"github.com/limrun-inc/go-sdk/internal/pull"
 )
 
 type ContainerTargetOptions struct {
@@ -100,6 +104,43 @@ func (c *Client) PullFile(ctx context.Context, name string, target *ContainerTar
 		return nil, fmt.Errorf("download of %q failed: %d %s", name, res.StatusCode, body)
 	}
 	return body, nil
+}
+
+// PullResult is the local file or folder Pull wrote.
+type PullResult = pull.Result
+
+// Pull downloads a file or folder from the simulator's sandbox, or from an
+// app's container when target names one, to localPath. A folder arrives as a
+// tar and is unpacked into the folder localPath, merging with what is there.
+// When localPath is an existing folder, the file or folder is written inside
+// it under name's base name.
+func (c *Client) Pull(ctx context.Context, name, localPath string, target *ContainerTargetOptions) (*PullResult, error) {
+	if name == "" {
+		return nil, errors.New("name must not be empty")
+	}
+	dst, err := pull.Target(name, localPath)
+	if err != nil {
+		return nil, err
+	}
+	u, err := c.fileURL("files", "name", name, target)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u+"&"+pull.Query, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	res, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		body, _ := io.ReadAll(res.Body)
+		return nil, direct.ResponseError("GET "+req.URL.Path, res, string(body))
+	}
+	return pull.Save(res.Body, res.Header, dst)
 }
 func (c *Client) ListFiles(ctx context.Context, path string, target *ContainerTargetOptions) ([]FileEntry, error) {
 	key := "path"

@@ -1,6 +1,7 @@
 // Package macos works inside a running macOS instance: it runs shell commands
-// as the guest's user, forwards local ports into the guest, and drives the
-// screen with the mouse and keyboard.
+// as the guest's user, syncs folders and moves files in and out of the guest,
+// forwards local ports into the guest, and drives the screen with the mouse
+// and keyboard.
 //
 // Commands go over the instance's signaling WebSocket, as on iOS, which
 // NewClient opens and keeps open, reconnecting when it drops. Close it when
@@ -101,6 +102,7 @@ type Client struct {
 	daemon *build.DaemonClient
 	http   direct.Client
 	dialer *websocket.Dialer
+	log    func(level, message string)
 	signal *control.Client
 	// restores maps a restore's request ID to its progress callback.
 	restores sync.Map
@@ -127,6 +129,7 @@ func NewClient(apiURL, token string, opts ...build.Option) (*Client, error) {
 		daemon: build.NewDaemonClient(apiURL, token, opts...),
 		http:   direct.Client{URL: apiURL, Token: token, HTTPClient: o.HTTPClient},
 		dialer: o.WebSocketDialer,
+		log:    o.Log,
 	}
 	endpoint, err := control.URL(apiURL, token, "signaling")
 	if err != nil {

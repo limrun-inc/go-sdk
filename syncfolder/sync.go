@@ -51,6 +51,8 @@ type Options struct {
 	OnSyncComplete                     func(CompleteEvent)
 	// RootName is the folder the files sync into on the instance. Empty uses the local folder's name.
 	RootName string
+	// URL is the endpoint the batches are posted to. Empty uses APIURL's /sync.
+	URL string
 }
 type CompleteEvent struct {
 	BytesSent                           int64
@@ -287,7 +289,11 @@ func batch(ctx context.Context, opts Options, meta manifest, compression string)
 		writer.CloseWithError(err)
 		done <- err
 	}()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(opts.APIURL, "/")+"/sync", reader)
+	endpoint := opts.URL
+	if endpoint == "" {
+		endpoint = strings.TrimRight(opts.APIURL, "/") + "/sync"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, reader)
 	if err != nil {
 		reader.CloseWithError(err)
 		<-done

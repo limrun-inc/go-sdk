@@ -69,14 +69,23 @@ type Client struct {
 }
 
 func (c Client) Do(ctx context.Context, method, url string, body io.Reader, contentType string, length int64) (*http.Response, error) {
+	header := http.Header{}
+	if contentType != "" {
+		header.Set("Content-Type", contentType)
+	}
+	return c.DoWithHeader(ctx, method, url, body, header, length)
+}
+
+// DoWithHeader is Do with the request's headers given whole; the token is added.
+func (c Client) DoWithHeader(ctx context.Context, method, url string, body io.Reader, header http.Header, length int64) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, url, body)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.Token)
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
+	for name, values := range header {
+		req.Header[name] = values
 	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
 	if length >= 0 {
 		req.ContentLength = length
 	}
