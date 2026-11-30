@@ -106,8 +106,14 @@ func (c *Client) Sync(ctx context.Context, localPath string, opts *SyncOptions) 
 	} else {
 		cache = cache + "-" + hex.EncodeToString(sum[:4])
 	}
+	// The walk leaves out the whole cache, every destination's folder in it,
+	// when it lies inside the local folder.
+	cacheRoot := cache
+	if o.BasisCacheDir != "" {
+		cacheRoot = o.BasisCacheDir
+	}
 	nested := true
-	ignore, err := syncfolder.CreateIgnore(local, syncfolder.IgnoreOptions{BasisCacheDir: cache, NestedGitignore: &nested, Additional: o.Ignore, Include: o.Include, Log: c.log})
+	ignore, err := syncfolder.CreateIgnore(local, syncfolder.IgnoreOptions{BasisCacheDir: cacheRoot, NestedGitignore: &nested, Additional: o.Ignore, Include: o.Include, Log: c.log})
 	if err != nil {
 		return nil, err
 	}

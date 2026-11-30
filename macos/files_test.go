@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"sync"
 	"testing"
 
@@ -130,6 +131,22 @@ func TestSyncPostsToFolderSync(t *testing.T) {
 	second, err := mac.Sync(ctx, local, &macos.SyncOptions{Destination: "two", BasisCacheDir: shared})
 	if err != nil || second.BytesSent != int64(len("package main")) {
 		t.Errorf("second destination = %+v, %v", second, err)
+	}
+	// A cache inside the synced folder stays out of the walk, every
+	// destination's folder in it.
+	inside := filepath.Join(local, ".limsync")
+	for _, destination := range []string{"three", "four"} {
+		if _, err := mac.Sync(ctx, local, &macos.SyncOptions{Destination: destination, BasisCacheDir: inside}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var synced []string
+	for _, f := range manifests[len(manifests)-1].Files {
+		synced = append(synced, f.Path)
+	}
+	sort.Strings(synced)
+	if want := []string{"entry", "src/main.go"}; !reflect.DeepEqual(synced, want) {
+		t.Errorf("files = %v, want %v", synced, want)
 	}
 	for i, want := range []string{"project", "app"} {
 		m := manifests[i]
