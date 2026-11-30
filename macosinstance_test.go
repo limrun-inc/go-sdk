@@ -311,19 +311,3 @@ func TestMacosSnapshotsAreAssets(t *testing.T) {
 		t.Errorf("asset = %+v", asset)
 	}
 }
-
-func TestMacosInstanceNewParamsSpecInitialAssetsMarshal(t *testing.T) {
-	data, err := json.Marshal(limrun.MacosInstanceNewParamsSpec{
-		InitialAssets: []limrun.MacosInstanceNewParamsSpecInitialAsset{
-			{Source: "AssetName", AssetName: limrun.String("preview/pr-1-macos"), LaunchMode: "ForegroundIfRunning"},
-			{Source: "URL", URL: limrun.String("https://example.com/Hello.app.zip")},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := `{"initialAssets":[{"source":"AssetName","assetName":"preview/pr-1-macos","launchMode":"ForegroundIfRunning"},{"source":"URL","url":"https://example.com/Hello.app.zip"}]}`
-	if string(data) != want {
-		t.Errorf("spec = %s, want %s", data, want)
-	}
-}

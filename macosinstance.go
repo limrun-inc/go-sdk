@@ -373,11 +373,6 @@ type MacosInstanceNewParamsSpec struct {
 	//
 	// Any of "us", "eu", "as".
 	Jurisdiction string `json:"jurisdiction,omitzero"`
-	// Mac apps to install into the guest user's ~/Applications before the instance
-	// becomes ready, in order. Each is a tar.gz or zip of one .app bundle, such as the
-	// asset `lim xcode build --sdk macosx --upload` publishes. An app that fails to
-	// install fails the create.
-	InitialAssets []MacosInstanceNewParamsSpecInitialAsset `json:"initialAssets,omitzero"`
 	paramObj
 }
 
@@ -392,38 +387,6 @@ func (r *MacosInstanceNewParamsSpec) UnmarshalJSON(data []byte) error {
 func init() {
 	apijson.RegisterFieldValidator[MacosInstanceNewParamsSpec](
 		"jurisdiction", "us", "eu", "as",
-	)
-}
-
-type MacosInstanceNewParamsSpecInitialAsset struct {
-	// Any of "URL", "AssetName", "AssetID".
-	Source    string            `json:"source,omitzero" api:"required"`
-	AssetID   param.Opt[string] `json:"assetId,omitzero"`
-	AssetName param.Opt[string] `json:"assetName,omitzero"`
-	URL       param.Opt[string] `json:"url,omitzero"`
-	// Opens the app once it is installed. Omit it to install the app without opening
-	// it. A Mac app that already runs is stopped while its new copy installs, so both
-	// modes start the new copy.
-	//
-	// Any of "ForegroundIfRunning", "RelaunchIfRunning".
-	LaunchMode string `json:"launchMode,omitzero"`
-	paramObj
-}
-
-func (r MacosInstanceNewParamsSpecInitialAsset) MarshalJSON() (data []byte, err error) {
-	type shadow MacosInstanceNewParamsSpecInitialAsset
-	return param.MarshalObject(r, (*shadow)(&r))
-}
-func (r *MacosInstanceNewParamsSpecInitialAsset) UnmarshalJSON(data []byte) error {
-	return apijson.UnmarshalRoot(data, r)
-}
-
-func init() {
-	apijson.RegisterFieldValidator[MacosInstanceNewParamsSpecInitialAsset](
-		"source", "URL", "AssetName", "AssetID",
-	)
-	apijson.RegisterFieldValidator[MacosInstanceNewParamsSpecInitialAsset](
-		"launchMode", "ForegroundIfRunning", "RelaunchIfRunning",
 	)
 }
 
