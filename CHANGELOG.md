@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.15.0](https://github.com/limrun-inc/go-sdk/compare/v0.14.0...v0.15.0) (2026-11-30)
+
+
+### Features
+
+* **android:** add speaker recording and screen audio options ([#54](https://github.com/limrun-inc/go-sdk/issues/54)) ([abd5df4](https://github.com/limrun-inc/go-sdk/commit/abd5df4ece4fc5c13352d7033a633a44a2c2c9d5))
+* **macos:** send macOS commands over the signaling WebSocket ([#46](https://github.com/limrun-inc/go-sdk/issues/46)) ([e5f2ff8](https://github.com/limrun-inc/go-sdk/commit/e5f2ff889a5c8931f15c91a44d6915a918054d01))
+* **macos:** sync folders and push, pull, list and delete guest files ([#57](https://github.com/limrun-inc/go-sdk/issues/57)) ([00fd59f](https://github.com/limrun-inc/go-sdk/commit/00fd59fcedd3c31358b3dd2763b370e11b63292f))
+* **xcode:** add the hot reload build option ([#52](https://github.com/limrun-inc/go-sdk/issues/52)) ([f99b71c](https://github.com/limrun-inc/go-sdk/commit/f99b71caaf2e0fa1c36ed6576da71d185f583f60))
+* **xcode:** attach a macOS instance to an Xcode client ([#51](https://github.com/limrun-inc/go-sdk/issues/51)) ([be381a4](https://github.com/limrun-inc/go-sdk/commit/be381a4dbd3e68ee97a180aa9cbe4c75a56a074d))
+* **xcode:** hot reload Mac apps on an attached macOS instance ([#55](https://github.com/limrun-inc/go-sdk/issues/55)) ([2c418c5](https://github.com/limrun-inc/go-sdk/commit/2c418c5474165fac5762c4571e49afa1091e5327))
+
+
+### Bug Fixes
+
+* **xcode:** sync a project into the same folder from every worktree ([#47](https://github.com/limrun-inc/go-sdk/issues/47)) ([80779f7](https://github.com/limrun-inc/go-sdk/commit/80779f7de7d7854a85dc51d6a31dc2c440b249f4))
+
+
+### Build System
+
+* accept store credentials as secret references ([#56](https://github.com/limrun-inc/go-sdk/issues/56)) ([50e4c8c](https://github.com/limrun-inc/go-sdk/commit/50e4c8c12eb53167ddac301ff08ad45d3312c637))
+
 ## [0.14.0](https://github.com/limrun-inc/go-sdk/compare/v0.13.1...v0.14.0) (2026-11-26)
 
 
