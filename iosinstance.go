@@ -201,6 +201,9 @@ type IosInstanceStatus struct {
 	Sandbox                 IosInstanceStatusSandbox `json:"sandbox"`
 	SignedStreamURL         string                   `json:"signedStreamUrl"`
 	TargetHTTPPortURLPrefix string                   `json:"targetHttpPortUrlPrefix"`
+	// How the restore of Spec.Snapshot went and what the save will do. Present only on the
+	// create response; get and list do not carry it.
+	Snapshot IosInstanceSnapshot `json:"deviceState"`
 	// Machine-readable reason for instance termination. Present when state is
 	// "terminating" or "terminated". New values may be added over time, so treat any
 	// unrecognized value as "Unknown". Known values:
@@ -227,6 +230,7 @@ type IosInstanceStatus struct {
 		Sandbox                 respjson.Field
 		SignedStreamURL         respjson.Field
 		TargetHTTPPortURLPrefix respjson.Field
+		Snapshot                respjson.Field
 		TerminationReason       respjson.Field
 		ExtraFields             map[string]respjson.Field
 		raw                     string
@@ -314,6 +318,9 @@ func (r *IosInstanceNewParamsMetadata) UnmarshalJSON(data []byte) error {
 }
 
 type IosInstanceNewParamsSpec struct {
+	// Simulator snapshot to restore at creation and save at termination. Omitted means the
+	// simulator starts clean and saves nothing.
+	Snapshot *IosSnapshotConfig `json:"deviceState,omitzero"`
 	// Inline instance role. Omit for the organization's compatibility default.
 	Role IosInstanceNewParamsSpecRole `json:"role,omitzero"`
 	// Names a private tunnel, created in the console (Network) or the API, that
