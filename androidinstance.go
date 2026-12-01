@@ -635,3 +635,8 @@ func (r *AndroidInstanceService) ListAppLogs(ctx context.Context, id string, opt
 func (r *AndroidInstanceService) ListEvents(ctx context.Context, id string, opts ...option.RequestOption) ([]session.Artifact, error) {
 	return r.ListSessionArtifacts(ctx, id, session.EventLog, opts...)
 }
+
+// ListPerformanceCaptures lists the instance's persisted performance captures.
+func (r *AndroidInstanceService) ListPerformanceCaptures(ctx context.Context, id string, opts ...option.RequestOption) ([]session.Artifact, error) {
+	return r.ListSessionArtifacts(ctx, id, session.Performance, opts...)
+}

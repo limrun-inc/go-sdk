@@ -611,3 +611,8 @@ func (r *IosInstanceService) ListAppLogs(ctx context.Context, id string, opts ..
 func (r *IosInstanceService) ListEvents(ctx context.Context, id string, opts ...option.RequestOption) ([]session.Artifact, error) {
 	return r.ListSessionArtifacts(ctx, id, session.EventLog, opts...)
 }
+
+// ListPerformanceCaptures lists the instance's persisted performance captures.
+func (r *IosInstanceService) ListPerformanceCaptures(ctx context.Context, id string, opts ...option.RequestOption) ([]session.Artifact, error) {
+	return r.ListSessionArtifacts(ctx, id, session.Performance, opts...)
+}
