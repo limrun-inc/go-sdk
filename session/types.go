@@ -27,7 +27,7 @@ const (
 	AppLog     ArtifactKind = "appLog"
 	EventLog   ArtifactKind = "eventLog"
 	NetworkLog ArtifactKind = "networkLog"
-	// Performance holds a macOS instance's app performance samples, one PerformanceSample per line.
+	// Performance holds an instance's app performance samples, one PerformanceSample per line.
 	Performance ArtifactKind = "performance"
 )
 
