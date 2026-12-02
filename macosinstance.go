@@ -325,6 +325,13 @@ func (r *MacosInstanceNewParamsMetadata) UnmarshalJSON(data []byte) error {
 type MacosInstanceNewParamsSpec struct {
 	// Inline instance role. Omit for the organization's compatibility default.
 	Role MacosInstanceNewParamsSpecRole `json:"role,omitzero"`
+	// HTTP headers the instance adds to its own requests to the named domains, next to
+	// `Limrun-Instance-Id`, with no tunnel. The guest's network answers those names
+	// itself and decrypts their HTTPS with a certificate authority the guest trusts, so
+	// an app that pins certificates or ships its own trust store cannot reach them. A
+	// tunnel's domain takes precedence: a request both cover gets the tunnel's headers.
+	// The headers apply before the instance becomes ready.
+	EgressHeaders MacosInstanceNewParamsSpecEgressHeaders `json:"egressHeaders,omitzero"`
 
 	// Maximum runtime regardless of activity. Omit to use the organization default
 	// for this platform. Set to "0" to disable the hard timeout.
@@ -398,6 +405,21 @@ type MacosInstanceNewParamsSpecRole struct {
 
 func (r MacosInstanceNewParamsSpecRole) MarshalJSON() ([]byte, error) {
 	type shadow MacosInstanceNewParamsSpecRole
+	return param.MarshalObject(r, (*shadow)(&r))
+}
+
+// The properties Domains, Headers are required.
+type MacosInstanceNewParamsSpecEgressHeaders struct {
+	// One to 64 exact names such as `api.example.com`, or wildcards such as
+	// `*.example.com` that cover every subdomain but not the name itself.
+	Domains []string `json:"domains,omitzero" api:"required"`
+	// One to 16 HTTP headers, by name, to add to those requests.
+	Headers map[string]string `json:"headers,omitzero" api:"required"`
+	paramObj
+}
+
+func (r MacosInstanceNewParamsSpecEgressHeaders) MarshalJSON() ([]byte, error) {
+	type shadow MacosInstanceNewParamsSpecEgressHeaders
 	return param.MarshalObject(r, (*shadow)(&r))
 }
 

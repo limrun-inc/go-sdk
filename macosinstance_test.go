@@ -45,6 +45,12 @@ func TestMacosInstanceNewWithOptionalParams(t *testing.T) {
 				Kind:     "ClientIP",
 				ClientIP: limrun.String("clientIp"),
 			}},
+			EgressHeaders: limrun.MacosInstanceNewParamsSpecEgressHeaders{
+				Domains: []string{"string"},
+				Headers: map[string]string{
+					"foo": "string",
+				},
+			},
 			HardTimeout:       limrun.String("hardTimeout"),
 			InactivityTimeout: limrun.String("inactivityTimeout"),
 			Jurisdiction:      "us",
