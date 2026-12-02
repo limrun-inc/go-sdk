@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.17.0](https://github.com/limrun-inc/go-sdk/compare/v0.16.0...v0.17.0) (2026-12-02)
+
+
+### Features
+
+* **assets:** accept the macos platform ([#61](https://github.com/limrun-inc/go-sdk/issues/61)) ([68ff796](https://github.com/limrun-inc/go-sdk/commit/68ff796bd52049ffde328b5330999e6c4d80f88a))
+* save app performance samples as performance captures on Android and iOS ([#65](https://github.com/limrun-inc/go-sdk/issues/65)) ([86cb8dd](https://github.com/limrun-inc/go-sdk/commit/86cb8dd43c58e1427bb7a4e39d6fbbe8cd060de7))
+
 ## [0.16.0](https://github.com/limrun-inc/go-sdk/compare/v0.15.0...v0.16.0) (2026-11-30)
 
 
