@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -119,6 +120,18 @@ func replies(msg map[string]any) []map[string]any {
 		}
 	case "enableSsh":
 		result["user"], result["port"] = "limrun", 22
+	case "setEgressHeaders":
+		headers, _ := msg["headers"].(map[string]any)
+		if _, ok := headers["Authorization"]; ok {
+			result["error"] = "Authorization is read from a secret"
+			break
+		}
+		names := []string{}
+		for name := range headers {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		result["headers"] = names
 	case "restoreSnapshot":
 		if msg["key"] == "broken" {
 			return []map[string]any{
@@ -586,5 +599,34 @@ func TestListSessionArtifactsByKind(t *testing.T) {
 	}
 	if !reflect.DeepEqual(paths, want) {
 		t.Errorf("paths = %v", paths)
+	}
+}
+
+func TestSetEgressHeaders(t *testing.T) {
+	srv, _, signals := guest(t)
+	ctx := context.Background()
+	mac := connect(t, srv.URL+"/")
+
+	names, err := mac.SetEgressHeaders(ctx, map[string]string{"X-Run-Id": "run-4812", "X-Team": "mobile"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"X-Run-Id", "X-Team"}; !reflect.DeepEqual(names, want) {
+		t.Errorf("names = %v, want %v", names, want)
+	}
+	if names, err := mac.SetEgressHeaders(ctx, nil); err != nil || len(names) != 0 {
+		t.Errorf("clearing = %v, %v", names, err)
+	}
+	if _, err := mac.SetEgressHeaders(ctx, map[string]string{"Authorization": "Bearer x"}); err == nil ||
+		!strings.Contains(err.Error(), "Authorization is read from a secret") {
+		t.Errorf("err = %v, want the instance's refusal", err)
+	}
+	want := []string{
+		`{"headers":{"X-Run-Id":"run-4812","X-Team":"mobile"},"type":"setEgressHeaders"}`,
+		`{"headers":{},"type":"setEgressHeaders"}`,
+		`{"headers":{"Authorization":"Bearer x"},"type":"setEgressHeaders"}`,
+	}
+	if got := signals(); !reflect.DeepEqual(got, want) {
+		t.Errorf("signals = %v, want %v", got, want)
 	}
 }

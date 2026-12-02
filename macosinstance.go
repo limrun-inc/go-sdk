@@ -325,12 +325,15 @@ func (r *MacosInstanceNewParamsMetadata) UnmarshalJSON(data []byte) error {
 type MacosInstanceNewParamsSpec struct {
 	// Inline instance role. Omit for the organization's compatibility default.
 	Role MacosInstanceNewParamsSpecRole `json:"role,omitzero"`
-	// HTTP headers the instance adds to its own requests to the named domains, next to
+	// Domains whose requests from the instance carry headers, next to
 	// `Limrun-Instance-Id`, with no tunnel. The guest's network answers those names
 	// itself and decrypts their HTTPS with a certificate authority the guest trusts, so
 	// an app that pins certificates or ships its own trust store cannot reach them. A
 	// tunnel's domain takes precedence: a request both cover gets the tunnel's headers.
-	// The headers apply before the instance becomes ready.
+	//
+	// No header value is stored with the instance. HeadersFromSecret names secrets the
+	// instance reads before it becomes ready; send other values to the running
+	// instance with the macos package's Client.SetEgressHeaders.
 	EgressHeaders MacosInstanceNewParamsSpecEgressHeaders `json:"egressHeaders,omitzero"`
 
 	// Maximum runtime regardless of activity. Omit to use the organization default
@@ -340,6 +343,17 @@ type MacosInstanceNewParamsSpec struct {
 	// serves this instance. Creation fails while no connector (`lim tunnel run`)
 	// holds it, and the instance becomes ready only after the tunnel attaches.
 	Tunnel param.Opt[string] `json:"tunnel,omitzero"`
+	// HTTP headers the instance adds, next to `Limrun-Instance-Id`, to every
+	// inspected request it sends through a tunnel, so a service behind one shared
+	// tunnel can tell instances apart. The network capture shows them, so do not put
+	// secrets here: use TunnelHeadersFromSecret for those.
+	TunnelHeaders map[string]string `json:"tunnelHeaders,omitzero"`
+	// Headers every inspected tunnel request carries, read from the organization's
+	// secrets instead of given as values: header names mapped to secret TIDs or
+	// `name/<exact-name>`. The instance reads each secret with its own role's
+	// permissions when it starts and keeps the value in memory; Limrun APIs never
+	// receive it. Together with TunnelHeaders, at most 16.
+	TunnelHeadersFromSecret map[string]string `json:"tunnelHeadersFromSecret,omitzero"`
 	// After how many minutes of inactivity should the instance be terminated. The
 	// timer starts once the instance becomes ready. Example values 1m, 10m, 3h.
 	// Omitting this value or passing a non-positive duration uses the organization's
@@ -408,13 +422,15 @@ func (r MacosInstanceNewParamsSpecRole) MarshalJSON() ([]byte, error) {
 	return param.MarshalObject(r, (*shadow)(&r))
 }
 
-// The properties Domains, Headers are required.
+// The property Domains is required.
 type MacosInstanceNewParamsSpecEgressHeaders struct {
 	// One to 64 exact names such as `api.example.com`, or wildcards such as
 	// `*.example.com` that cover every subdomain but not the name itself.
 	Domains []string `json:"domains,omitzero" api:"required"`
-	// One to 16 HTTP headers, by name, to add to those requests.
-	Headers map[string]string `json:"headers,omitzero" api:"required"`
+	// HTTP header names mapped to secret TIDs or `name/<exact-name>`, at most 16. The
+	// instance reads each secret with its own role's permissions when it starts and
+	// keeps the value in memory; Limrun APIs never receive it.
+	HeadersFromSecret map[string]string `json:"headersFromSecret,omitzero"`
 	paramObj
 }
 

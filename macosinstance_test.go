@@ -47,7 +47,7 @@ func TestMacosInstanceNewWithOptionalParams(t *testing.T) {
 			}},
 			EgressHeaders: limrun.MacosInstanceNewParamsSpecEgressHeaders{
 				Domains: []string{"string"},
-				Headers: map[string]string{
+				HeadersFromSecret: map[string]string{
 					"foo": "string",
 				},
 			},

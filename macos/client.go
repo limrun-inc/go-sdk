@@ -187,6 +187,25 @@ func (c *Client) EnableSSH(ctx context.Context, publicKey string) (*SSHAccess, e
 	return &access, nil
 }
 
+// SetEgressHeaders sets the headers the instance adds to its own requests to
+// the domains in its spec's EgressHeaders, by name. The values stay in the
+// instance's memory, and each call replaces the values sent before; an empty
+// or nil map clears them. A name may not also be in the spec's
+// EgressHeaders.HeadersFromSecret. It needs a full-control token and an
+// instance created with EgressHeaders, and returns the header names.
+func (c *Client) SetEgressHeaders(ctx context.Context, headers map[string]string) ([]string, error) {
+	if headers == nil {
+		headers = map[string]string{}
+	}
+	var result struct {
+		Headers []string `json:"headers"`
+	}
+	if err := c.call(ctx, "setEgressHeaders", map[string]any{"headers": headers}, &result, 0); err != nil {
+		return nil, err
+	}
+	return result.Headers, nil
+}
+
 // RestoreSnapshotOptions configures RestoreSnapshot.
 type RestoreSnapshotOptions struct {
 	// Key is the asset name the instance saves its changes under when it
