@@ -188,18 +188,20 @@ func (c *Client) EnableSSH(ctx context.Context, publicKey string) (*SSHAccess, e
 	return &access, nil
 }
 
-// EgressHeaders is a macOS instance's set of egress headers: the domains whose
-// requests from the instance carry headers, next to Limrun-Instance-Id, with no
-// tunnel, and the headers, as values and as secret references.
+// EgressHeaders are the domains whose requests from a macOS instance carry
+// headers, next to Limrun-Instance-Id, with no tunnel, and those headers. Give
+// them in the create spec's Egress.Headers, or to SetEgressHeaders on a
+// running instance.
 type EgressHeaders struct {
 	// Domains are exact names such as api.example.com, or *. wildcards that
 	// cover subdomains only.
 	Domains []string `json:"domains"`
-	// Headers are header values, by name.
-	Headers map[string]string `json:"headers,omitempty"`
-	// HeadersFromSecret maps header names to secret TIDs or name/<exact-name>,
-	// which the instance reads with its own role.
-	HeadersFromSecret map[string]string `json:"headersFromSecret,omitempty"`
+	// Values are header values, by name. They stay in the instance's memory,
+	// never stored with it.
+	Values map[string]string `json:"values,omitempty"`
+	// FromSecret maps header names to secret TIDs or name/<exact-name>, which
+	// the instance reads with its own role, so grant it secret:<target>:read.
+	FromSecret map[string]string `json:"fromSecret,omitempty"`
 }
 
 // SetEgressHeaders sets the domains whose requests from the instance carry
@@ -218,14 +220,11 @@ type EgressHeaders struct {
 // 503, and a secret read that may pass on retry with 502; match them with
 // limrun.IsDirectInstanceHTTPError.
 func (c *Client) SetEgressHeaders(ctx context.Context, set EgressHeaders) (*EgressHeaders, error) {
-	if set.Domains == nil {
-		set.Domains = []string{}
-	}
-	var applied EgressHeaders
-	if err := egress.Put(ctx, c.http, set, &applied); err != nil {
+	applied, err := egress.Put(ctx, c.http, egress.Set{Domains: set.Domains, Headers: set.Values, HeadersFromSecret: set.FromSecret})
+	if err != nil {
 		return nil, err
 	}
-	return &applied, nil
+	return &EgressHeaders{Domains: applied.Domains, Values: applied.Headers, FromSecret: applied.HeadersFromSecret}, nil
 }
 
 // RestoreSnapshotOptions configures RestoreSnapshot.

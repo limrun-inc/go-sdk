@@ -64,9 +64,9 @@ func egressAPI(t *testing.T, answers ...[2]any) (*limrun.Client, func() []egress
 }
 
 var egressSet = limrun.MacosEgressHeaders{
-	Domains:           []string{"api.example.com"},
-	Headers:           map[string]string{"X-Run-Id": "run-4812"},
-	HeadersFromSecret: map[string]string{"Authorization": "name/api-key"},
+	Domains:    []string{"api.example.com"},
+	Values:     map[string]string{"X-Run-Id": "run-4812"},
+	FromSecret: map[string]string{"Authorization": "name/api-key"},
 }
 
 func summary(calls []egressCall) []string {
@@ -83,7 +83,7 @@ func TestMacosNewAppliesEgressHeadersToTheReadyInstance(t *testing.T) {
 	instance, err := client.MacosInstances.New(context.Background(), limrun.MacosInstanceNewParams{
 		Wait:     limrun.Bool(false),
 		Metadata: limrun.MacosInstanceNewParamsMetadata{Labels: map[string]string{"env": "ci"}},
-		Spec:     limrun.MacosInstanceNewParamsSpec{InactivityTimeout: limrun.String("5m"), EgressHeaders: &set},
+		Spec:     limrun.MacosInstanceNewParamsSpec{InactivityTimeout: limrun.String("5m"), Egress: &limrun.MacosEgress{Headers: &set}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -126,10 +126,24 @@ func TestMacosNewWithoutEgressHeadersIsUnchanged(t *testing.T) {
 	}
 }
 
+func TestMacosNewWithEgressButNoHeadersIsUnchanged(t *testing.T) {
+	client, calls := egressAPI(t)
+	if _, err := client.MacosInstances.New(context.Background(), limrun.MacosInstanceNewParams{
+		Wait: limrun.Bool(false),
+		Spec: limrun.MacosInstanceNewParamsSpec{Egress: &limrun.MacosEgress{}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := calls()
+	if len(got) != 1 || !strings.Contains(got[0].Query, "wait=false") || got[0].Body["spec"] != nil {
+		t.Errorf("calls = %+v", got)
+	}
+}
+
 func TestMacosNewRetriesEgressHeaders(t *testing.T) {
 	client, calls := egressAPI(t, [2]any{502, "reading name/api-key timed out"}, [2]any{500, "boom"})
 	set := egressSet
-	if _, err := client.MacosInstances.New(context.Background(), limrun.MacosInstanceNewParams{Spec: limrun.MacosInstanceNewParamsSpec{EgressHeaders: &set}}); err != nil {
+	if _, err := client.MacosInstances.New(context.Background(), limrun.MacosInstanceNewParams{Spec: limrun.MacosInstanceNewParamsSpec{Egress: &limrun.MacosEgress{Headers: &set}}}); err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"POST /v1/macos_instances", "PUT /instance/egress-headers", "PUT /instance/egress-headers", "PUT /instance/egress-headers"}; !reflect.DeepEqual(summary(calls()), want) {
@@ -151,7 +165,7 @@ func TestMacosNewDeletesAnInstanceThatRefusesEgressHeaders(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			client, calls := egressAPI(t, tc.answers...)
 			set := egressSet
-			instance, err := client.MacosInstances.New(context.Background(), limrun.MacosInstanceNewParams{Spec: limrun.MacosInstanceNewParamsSpec{EgressHeaders: &set}})
+			instance, err := client.MacosInstances.New(context.Background(), limrun.MacosInstanceNewParams{Spec: limrun.MacosInstanceNewParamsSpec{Egress: &limrun.MacosEgress{Headers: &set}}})
 			if instance != nil {
 				t.Errorf("instance = %+v, want none", instance)
 			}
@@ -180,7 +194,7 @@ func TestMacosNewWithReuseLabelsAndKeepsARefusedInstance(t *testing.T) {
 	_, err := client.MacosInstances.New(context.Background(), limrun.MacosInstanceNewParams{
 		ReuseIfExists: limrun.Bool(true),
 		Metadata:      limrun.MacosInstanceNewParamsMetadata{Labels: map[string]string{"env": "ci"}},
-		Spec:          limrun.MacosInstanceNewParamsSpec{EgressHeaders: &set},
+		Spec:          limrun.MacosInstanceNewParamsSpec{Egress: &limrun.MacosEgress{Headers: &set}},
 	})
 	var egressErr *limrun.MacosEgressHeadersError
 	if !errors.As(err, &egressErr) || egressErr.Deleted || !strings.HasSuffix(err.Error(), "\nmacOS instance macos_test is still running.") {
@@ -202,20 +216,20 @@ func TestMacosNewWithReuseLabelsAndKeepsARefusedInstance(t *testing.T) {
 // The TypeScript SDK computes the same digests.
 func TestMacosEgressHeadersLabelValue(t *testing.T) {
 	if got := limrun.MacosEgressHeadersLabelValue(limrun.MacosEgressHeaders{
-		Domains:           []string{"API.example.com", "*.example.net"},
-		Headers:           map[string]string{"X-Run-Id": "1", "x-team": "a"},
-		HeadersFromSecret: map[string]string{"Authorization": "name/api-key&x"},
+		Domains:    []string{"API.example.com", "*.example.net"},
+		Values:     map[string]string{"X-Run-Id": "1", "x-team": "a"},
+		FromSecret: map[string]string{"Authorization": "name/api-key&x"},
 	}); got != "441945f8b48e9924" {
 		t.Errorf("digest = %s", got)
 	}
 	if got := limrun.MacosEgressHeadersLabelValue(limrun.MacosEgressHeaders{Domains: []string{"a.example"}}); got != "f82da00d9f4b25e2" {
 		t.Errorf("digest = %s", got)
 	}
-	base := limrun.MacosEgressHeadersLabelValue(limrun.MacosEgressHeaders{Domains: []string{"a.example"}, Headers: map[string]string{"X-A": "1"}})
-	if other := limrun.MacosEgressHeadersLabelValue(limrun.MacosEgressHeaders{Domains: []string{"a.example"}, Headers: map[string]string{"x-a": "2"}}); other != base {
+	base := limrun.MacosEgressHeadersLabelValue(limrun.MacosEgressHeaders{Domains: []string{"a.example"}, Values: map[string]string{"X-A": "1"}})
+	if other := limrun.MacosEgressHeadersLabelValue(limrun.MacosEgressHeaders{Domains: []string{"a.example"}, Values: map[string]string{"x-a": "2"}}); other != base {
 		t.Errorf("a header value or the case of its name changed the digest")
 	}
-	if other := limrun.MacosEgressHeadersLabelValue(limrun.MacosEgressHeaders{Domains: []string{"a.example"}, Headers: map[string]string{"X-B": "1"}}); other == base {
+	if other := limrun.MacosEgressHeadersLabelValue(limrun.MacosEgressHeaders{Domains: []string{"a.example"}, Values: map[string]string{"X-B": "1"}}); other == base {
 		t.Errorf("another header name kept the digest")
 	}
 }

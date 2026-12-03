@@ -611,9 +611,9 @@ func TestSetEgressHeaders(t *testing.T) {
 	mac := connect(t, srv.URL+"/")
 
 	set := macos.EgressHeaders{
-		Domains:           []string{"api.example.com"},
-		Headers:           map[string]string{"X-Run-Id": "run-4812"},
-		HeadersFromSecret: map[string]string{"Authorization": "name/api-key"},
+		Domains:    []string{"api.example.com"},
+		Values:     map[string]string{"X-Run-Id": "run-4812"},
+		FromSecret: map[string]string{"Authorization": "name/api-key"},
 	}
 	applied, err := mac.SetEgressHeaders(ctx, set)
 	if err != nil {
@@ -627,7 +627,7 @@ func TestSetEgressHeaders(t *testing.T) {
 	}
 	_, err = mac.SetEgressHeaders(ctx, macos.EgressHeaders{
 		Domains: []string{"api.example.com"},
-		Headers: map[string]string{"Authorization": "Bearer x"},
+		Values:  map[string]string{"Authorization": "Bearer x"},
 	})
 	if !limrun.IsDirectInstanceHTTPError(err, http.StatusBadRequest) ||
 		!strings.Contains(err.Error(), "Authorization is both a value and a secret") {

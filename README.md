@@ -204,7 +204,7 @@ with `client.MacosInstances.Delete` when you are done.
 ### Add headers to a macOS guest's requests
 
 A macOS instance can add headers to its own requests to the domains you name,
-next to `Limrun-Instance-Id`, with no tunnel. Give them in `Spec.EgressHeaders`:
+next to `Limrun-Instance-Id`, with no tunnel. Give them in `Spec.Egress.Headers`:
 the API takes no such field, so `New` leaves it out of the request, waits for
 the instance to be ready even when `Wait` is false, sends the set to the
 instance, and returns only once it is applied. Header values stay in the
@@ -214,11 +214,11 @@ instance's memory; a secret is read with the instance's role:
 mac, err := client.MacosInstances.New(ctx, limrun.MacosInstanceNewParams{
 	Spec: limrun.MacosInstanceNewParamsSpec{
 		Role: limrun.MacosInstanceNewParamsSpecRole{Permissions: []string{"secret:name/api-key:read"}},
-		EgressHeaders: &limrun.MacosEgressHeaders{
-			Domains:           []string{"api.example.com", "*.example.net"},
-			Headers:           map[string]string{"X-Run-Id": "run-4812"},
-			HeadersFromSecret: map[string]string{"Authorization": "name/api-key"},
-		},
+		Egress: &limrun.MacosEgress{Headers: &limrun.MacosEgressHeaders{
+			Domains:    []string{"api.example.com", "*.example.net"},
+			Values:     map[string]string{"X-Run-Id": "run-4812"},
+			FromSecret: map[string]string{"Authorization": "name/api-key"},
+		}},
 	},
 })
 ```
@@ -239,9 +239,9 @@ if err != nil {
 	panic(err)
 }
 _, err = guest.SetEgressHeaders(ctx, macos.EgressHeaders{
-	Domains:           []string{"api.example.com"},
-	Headers:           map[string]string{"X-Run-Id": "run-4813"},
-	HeadersFromSecret: map[string]string{"Authorization": "name/api-key"},
+	Domains:    []string{"api.example.com"},
+	Values:     map[string]string{"X-Run-Id": "run-4813"},
+	FromSecret: map[string]string{"Authorization": "name/api-key"},
 })
 ```
 

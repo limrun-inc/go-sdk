@@ -19,10 +19,18 @@ import (
 	"github.com/limrun-inc/go-sdk/option"
 )
 
-// MacosEgressHeaders are a macOS instance's egress headers: the domains whose
-// requests from the instance carry headers, next to Limrun-Instance-Id, with
-// no tunnel, and the headers, as values and as secret references the instance
-// reads with its role. Give them in MacosInstanceNewParamsSpec.EgressHeaders,
+// MacosEgress holds a macOS instance's own outbound traffic settings, given
+// in MacosInstanceNewParamsSpec.Egress.
+type MacosEgress struct {
+	// Headers are the domains whose requests from the instance carry headers,
+	// next to Limrun-Instance-Id, with no tunnel, and those headers. See
+	// newWithEgressHeaders for how New applies them.
+	Headers *MacosEgressHeaders
+}
+
+// MacosEgressHeaders are the domains whose requests from a macOS instance
+// carry headers and those headers: Values, and FromSecret references the
+// instance reads with its role. Give them in MacosInstanceNewParamsSpec.Egress,
 // or send them to a running instance with MacosClient.SetEgressHeaders.
 type MacosEgressHeaders = macos.EgressHeaders
 
@@ -35,7 +43,7 @@ const MacosEgressHeadersLabel = "egress-headers"
 var egressHeaderRetryDelays = []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 30 * time.Second}
 
 // MacosEgressHeadersError reports that New created a macOS instance but
-// setting its EgressHeaders failed. Deleted tells whether New deleted the
+// setting its Egress.Headers failed. Deleted tells whether New deleted the
 // instance; with ReuseIfExists it never does. It unwraps to the instance's
 // answer, so IsDirectInstanceHTTPError(err, 400) matches a refused set.
 type MacosEgressHeadersError struct {
@@ -53,8 +61,8 @@ func (e *MacosEgressHeadersError) Error() string {
 
 func (e *MacosEgressHeadersError) Unwrap() error { return e.Err }
 
-// newWithEgressHeaders creates the instance without EgressHeaders, which the
-// API does not take, and applies them once it is ready. It waits for the
+// newWithEgressHeaders creates the instance without Egress, which the API
+// does not take, and applies Egress.Headers once it is ready. It waits for the
 // instance even when Wait is false, labels it with a digest of the egress
 // settings, and sends the whole set with PUT /egress-headers, the request
 // MacosClient.SetEgressHeaders sends. A 502, another 5xx or a network error is
@@ -63,10 +71,8 @@ func (e *MacosEgressHeadersError) Unwrap() error { return e.Err }
 // is set, and returns a *MacosEgressHeadersError. A reused instance is sent
 // the set again, which changes nothing.
 func (r *MacosInstanceService) newWithEgressHeaders(ctx context.Context, params MacosInstanceNewParams, opts ...option.RequestOption) (*MacosInstance, error) {
-	set := *params.Spec.EgressHeaders
-	if set.Domains == nil {
-		set.Domains = []string{}
-	}
+	set := *params.Spec.Egress.Headers
+	params.Spec.Egress = nil
 	params.Wait = Bool(true)
 	labels := maps.Clone(params.Metadata.Labels)
 	if labels == nil {
@@ -97,8 +103,7 @@ func putEgressHeadersWithRetry(ctx context.Context, d direct.Client, set MacosEg
 		return errors.New("setting the egress headers: the instance has no API URL or token")
 	}
 	for attempt := 0; ; attempt++ {
-		var applied MacosEgressHeaders
-		err := egress.Put(ctx, d, set, &applied)
+		_, err := egress.Put(ctx, d, egress.Set{Domains: set.Domains, Headers: set.Values, HeadersFromSecret: set.FromSecret})
 		if err == nil || attempt >= len(egressHeaderRetryDelays) || !retryableEgressHeadersError(err) {
 			return err
 		}
@@ -139,11 +144,12 @@ func MacosEgressHeadersLabelValue(set MacosEgressHeaders) string {
 		return out
 	}
 	references := [][2]string{}
-	for name, target := range set.HeadersFromSecret {
+	for name, target := range set.FromSecret {
 		references = append(references, [2]string{strings.ToLower(name), target})
 	}
 	slices.SortFunc(references, func(a, b [2]string) int { return strings.Compare(a[0], b[0]) })
-	// Encoded as JavaScript's JSON.stringify does, so both SDKs label alike.
+	// Encoded as JavaScript's JSON.stringify does, so both SDKs label alike;
+	// these keys are fixed for the same reason.
 	var canonical bytes.Buffer
 	encoder := json.NewEncoder(&canonical)
 	encoder.SetEscapeHTML(false)
@@ -151,7 +157,7 @@ func MacosEgressHeadersLabelValue(set MacosEgressHeaders) string {
 		Domains           []string    `json:"domains"`
 		Headers           []string    `json:"headers"`
 		HeadersFromSecret [][2]string `json:"headersFromSecret"`
-	}{lower(set.Domains), lower(slices.Collect(maps.Keys(set.Headers))), references})
+	}{lower(set.Domains), lower(slices.Collect(maps.Keys(set.Values))), references})
 	sum := sha256.Sum256(bytes.TrimSuffix(canonical.Bytes(), []byte("\n")))
 	return hex.EncodeToString(sum[:])[:16]
 }
