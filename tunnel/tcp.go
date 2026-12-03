@@ -18,6 +18,7 @@ import (
 	"github.com/limrun-inc/go-sdk/internal/proxy"
 
 	"github.com/gorilla/websocket"
+	"github.com/limrun-inc/go-sdk/internal"
 	"github.com/limrun-inc/go-sdk/internal/control"
 )
 
@@ -142,7 +143,10 @@ func dialWebSocket(ctx context.Context, remote, token string, dialer *websocket.
 	if dialer == nil {
 		dialer = proxy.WebSocketDialer(remote)
 	}
-	ws, res, err := dialer.DialContext(ctx, remote, http.Header{"Authorization": []string{"Bearer " + token}})
+	ws, res, err := dialer.DialContext(ctx, remote, http.Header{
+		"Authorization": []string{"Bearer " + token},
+		"User-Agent":    []string{"Limrun/Go " + internal.PackageVersion},
+	})
 	if err != nil && res != nil {
 		var body string
 		if res.Body != nil {
