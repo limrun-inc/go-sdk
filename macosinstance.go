@@ -325,16 +325,6 @@ func (r *MacosInstanceNewParamsMetadata) UnmarshalJSON(data []byte) error {
 type MacosInstanceNewParamsSpec struct {
 	// Inline instance role. Omit for the organization's compatibility default.
 	Role MacosInstanceNewParamsSpecRole `json:"role,omitzero"`
-	// Domains whose requests from the instance carry headers, next to
-	// `Limrun-Instance-Id`, with no tunnel. The guest's network answers those names
-	// itself and decrypts their HTTPS with a certificate authority the guest trusts, so
-	// an app that pins certificates or ships its own trust store cannot reach them. A
-	// tunnel's domain takes precedence: a request both cover gets the tunnel's headers.
-	//
-	// No header value is stored with the instance. HeadersFromSecret names secrets the
-	// instance reads before it becomes ready; send other values to the running
-	// instance with the macos package's Client.SetEgressHeaders.
-	EgressHeaders MacosInstanceNewParamsSpecEgressHeaders `json:"egressHeaders,omitzero"`
 
 	// Maximum runtime regardless of activity. Omit to use the organization default
 	// for this platform. Set to "0" to disable the hard timeout.
@@ -419,23 +409,6 @@ type MacosInstanceNewParamsSpecRole struct {
 
 func (r MacosInstanceNewParamsSpecRole) MarshalJSON() ([]byte, error) {
 	type shadow MacosInstanceNewParamsSpecRole
-	return param.MarshalObject(r, (*shadow)(&r))
-}
-
-// The property Domains is required.
-type MacosInstanceNewParamsSpecEgressHeaders struct {
-	// One to 64 exact names such as `api.example.com`, or wildcards such as
-	// `*.example.com` that cover every subdomain but not the name itself.
-	Domains []string `json:"domains,omitzero" api:"required"`
-	// HTTP header names mapped to secret TIDs or `name/<exact-name>`, at most 16. The
-	// instance reads each secret with its own role's permissions when it starts and
-	// keeps the value in memory; Limrun APIs never receive it.
-	HeadersFromSecret map[string]string `json:"headersFromSecret,omitzero"`
-	paramObj
-}
-
-func (r MacosInstanceNewParamsSpecEgressHeaders) MarshalJSON() ([]byte, error) {
-	type shadow MacosInstanceNewParamsSpecEgressHeaders
 	return param.MarshalObject(r, (*shadow)(&r))
 }
 

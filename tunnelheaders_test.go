@@ -8,45 +8,6 @@ import (
 	limrun "github.com/limrun-inc/go-sdk"
 )
 
-func TestMacosInstanceNewParamsEgressHeaders(t *testing.T) {
-	params := limrun.MacosInstanceNewParams{Spec: limrun.MacosInstanceNewParamsSpec{
-		EgressHeaders: limrun.MacosInstanceNewParamsSpecEgressHeaders{
-			Domains:           []string{"api.example.com", "*.example.net"},
-			HeadersFromSecret: map[string]string{"Authorization": "name/api-key"},
-		},
-	}}
-	data, err := params.MarshalJSON()
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := `"egressHeaders":{"domains":["api.example.com","*.example.net"],"headersFromSecret":{"Authorization":"name/api-key"}}`
-	if !strings.Contains(string(data), want) {
-		t.Errorf("got %s, want it to contain %s", data, want)
-	}
-}
-
-func TestMacosInstanceNewParamsEgressDomainsAlone(t *testing.T) {
-	data, err := limrun.MacosInstanceNewParams{Spec: limrun.MacosInstanceNewParamsSpec{
-		EgressHeaders: limrun.MacosInstanceNewParamsSpecEgressHeaders{Domains: []string{"api.example.com"}},
-	}}.MarshalJSON()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `"egressHeaders":{"domains":["api.example.com"]}`; !strings.Contains(string(data), want) {
-		t.Errorf("got %s, want it to contain %s", data, want)
-	}
-}
-
-func TestMacosInstanceNewParamsOmitsUnsetEgressHeaders(t *testing.T) {
-	data, err := limrun.MacosInstanceNewParams{Spec: limrun.MacosInstanceNewParamsSpec{Jurisdiction: "us"}}.MarshalJSON()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(data), "egressHeaders") {
-		t.Errorf("unset egressHeaders reached the request: %s", data)
-	}
-}
-
 // Tunnel headers, as values and as secret references, reach the API on every
 // platform that takes them, and stay out of a request that sets none.
 func TestTunnelHeadersReachEachPlatform(t *testing.T) {

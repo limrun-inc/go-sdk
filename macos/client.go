@@ -201,12 +201,16 @@ type EgressHeaders struct {
 	HeadersFromSecret map[string]string `json:"headersFromSecret,omitempty"`
 }
 
-// SetEgressHeaders replaces the instance's whole set of egress headers. Send
-// the Domains and HeadersFromSecret the instance was created with in its
-// spec's EgressHeaders, plus Headers. The values stay in the instance's
-// memory, never stored with it, and a name may not be both a value and a
-// secret. It needs a full-control token, and the first call can take over a
-// minute while the guest trusts the inspection CA. It returns the set the
+// SetEgressHeaders sets the domains whose requests from the instance carry
+// headers, next to Limrun-Instance-Id, with no tunnel, and those headers:
+// values, and secret references the instance reads with its role. Each call
+// replaces the whole set. Values stay in the instance's memory, never stored
+// with it, and a name may not be both a value and a secret. The guest's
+// network answers those domains itself and decrypts their HTTPS with a
+// certificate authority the guest trusts, so an app that pins certificates
+// cannot reach them; a tunnel's domain takes precedence. It needs a
+// full-control token, and the first call can take over a minute while the
+// guest trusts the inspection CA. It returns the set the
 // instance applied, which never holds a secret's value.
 //
 // A refused set fails with status 400, a secret that can never be read with
