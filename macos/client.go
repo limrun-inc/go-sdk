@@ -26,6 +26,7 @@ import (
 	"github.com/limrun-inc/go-sdk/internal/applog"
 	"github.com/limrun-inc/go-sdk/internal/control"
 	"github.com/limrun-inc/go-sdk/internal/direct"
+	"github.com/limrun-inc/go-sdk/internal/egress"
 	"github.com/limrun-inc/go-sdk/session"
 	"github.com/limrun-inc/go-sdk/tunnel"
 )
@@ -221,8 +222,8 @@ func (c *Client) SetEgressHeaders(ctx context.Context, set EgressHeaders) (*Egre
 		set.Domains = []string{}
 	}
 	var applied EgressHeaders
-	if err := c.http.JSON(ctx, "PUT", "egress-headers", set, &applied); err != nil {
-		return nil, withReason(err)
+	if err := egress.Put(ctx, c.http, set, &applied); err != nil {
+		return nil, err
 	}
 	return &applied, nil
 }
@@ -820,23 +821,5 @@ func (c *Client) handleMessage(data json.RawMessage) bool {
 	return true
 }
 
-// withReason replaces a JSON error body with the message or reason it carries,
-// so the error reads as the server's text rather than raw JSON.
-func withReason(err error) error {
-	var he *direct.HTTPError
-	if !errors.As(err, &he) {
-		return err
-	}
-	var body struct {
-		Message string `json:"message"`
-		Reason  string `json:"reason"`
-	}
-	if json.Unmarshal([]byte(he.Body), &body) == nil {
-		if body.Message != "" {
-			he.Body = body.Message
-		} else if body.Reason != "" {
-			he.Body = body.Reason
-		}
-	}
-	return err
-}
+// withReason makes an error read as the server's reason rather than raw JSON.
+func withReason(err error) error { return direct.WithReason(err) }

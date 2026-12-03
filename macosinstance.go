@@ -43,6 +43,13 @@ func NewMacosInstanceService(opts ...option.RequestOption) (r MacosInstanceServi
 
 // Create a macOS instance
 func (r *MacosInstanceService) New(ctx context.Context, params MacosInstanceNewParams, opts ...option.RequestOption) (res *MacosInstance, err error) {
+	if params.Spec.EgressHeaders != nil {
+		return r.newWithEgressHeaders(ctx, params, opts...)
+	}
+	return r.post(ctx, params, opts...)
+}
+
+func (r *MacosInstanceService) post(ctx context.Context, params MacosInstanceNewParams, opts ...option.RequestOption) (res *MacosInstance, err error) {
 	opts = slices.Concat(r.Options, opts)
 	path := "v1/macos_instances"
 	err = requestconfig.ExecuteNewRequest(ctx, http.MethodPost, path, params, &res, opts...)
@@ -325,6 +332,11 @@ func (r *MacosInstanceNewParamsMetadata) UnmarshalJSON(data []byte) error {
 type MacosInstanceNewParamsSpec struct {
 	// Inline instance role. Omit for the organization's compatibility default.
 	Role MacosInstanceNewParamsSpecRole `json:"role,omitzero"`
+	// EgressHeaders are the domains whose requests from the instance carry
+	// headers, next to Limrun-Instance-Id, with no tunnel, and those headers. The
+	// API takes no such field: New leaves it out of the request and applies it to
+	// the ready instance, as described in macosinstance_egress.go.
+	EgressHeaders *MacosEgressHeaders `json:"-"`
 
 	// Maximum runtime regardless of activity. Omit to use the organization default
 	// for this platform. Set to "0" to disable the hard timeout.
