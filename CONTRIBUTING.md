@@ -13,13 +13,11 @@ You can also [install go 1.25+ manually](https://go.dev/doc/install).
 
 ## Modifying/Adding code
 
-Most of the SDK is generated code. Modifications to code will be persisted between generations, but may
-result in merge conflicts between manual patches and changes from the generator. The generator will never
-modify the contents of the `lib/` and `examples/` directories.
+The SDK is maintained by hand. To change it, open a pull request against `main`.
 
 ## Adding and running examples
 
-All files in the `examples/` directory are not modified by the generator and can be freely edited or added to.
+All files in the `examples/` directory can be freely edited or added to.
 
 ```go
 # add an example to examples/<your-example>/main.go
@@ -46,12 +44,8 @@ $ go mod edit -replace github.com/limrun-inc/go-sdk=/path/to/go-sdk
 
 ## Running tests
 
-Most tests require you to [set up a mock server](https://github.com/stoplightio/prism) against the OpenAPI spec to run the tests.
-
-```sh
-# you will need npm installed
-$ npx prism mock path/to/your/openapi.yml
-```
+Most tests run against a [Prism](https://github.com/stoplightio/prism) mock server built from `testdata/openapi.yaml`.
+`./scripts/test` starts it for you (you will need npm installed):
 
 ```sh
 $ ./scripts/test

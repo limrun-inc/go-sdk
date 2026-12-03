@@ -1,6 +1,3 @@
-// Hand-written following the Stainless resource pattern; a future generation
-// from the OpenAPI spec reconciles with this file.
-
 package limrun
 
 import (
