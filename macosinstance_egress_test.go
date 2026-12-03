@@ -26,6 +26,12 @@ type egressCall struct {
 // instance's replies to PUT /egress-headers, in order, then 200 with the set.
 func egressAPI(t *testing.T, answers ...[2]any) (*limrun.Client, func() []egressCall) {
 	t.Helper()
+	return egressAPIWith(t, nil, answers...)
+}
+
+// egressAPIWith is egressAPI with more client options.
+func egressAPIWith(t *testing.T, opts []option.RequestOption, answers ...[2]any) (*limrun.Client, func() []egressCall) {
+	t.Helper()
 	t.Cleanup(limrun.SetEgressHeaderRetryDelays([]time.Duration{0, 0, 0}))
 	var mu sync.Mutex
 	var calls []egressCall
@@ -59,7 +65,7 @@ func egressAPI(t *testing.T, answers ...[2]any) (*limrun.Client, func() []egress
 		}
 	}))
 	t.Cleanup(srv.Close)
-	client := limrun.NewClient(option.WithBaseURL(srv.URL), option.WithAPIKey("key"), option.WithMaxRetries(0))
+	client := limrun.NewClient(append([]option.RequestOption{option.WithBaseURL(srv.URL), option.WithAPIKey("key"), option.WithMaxRetries(0)}, opts...)...)
 	return &client, func() []egressCall { mu.Lock(); defer mu.Unlock(); return append([]egressCall(nil), calls...) }
 }
 
@@ -112,6 +118,55 @@ func TestMacosNewAppliesEgressHeadersToTheReadyInstance(t *testing.T) {
 	}
 	if got[1].Auth != "Bearer control" || !reflect.DeepEqual(got[1].Body, wantSet) {
 		t.Errorf("PUT = %q %v, want %v", got[1].Auth, got[1].Body, wantSet)
+	}
+}
+
+// recordingTransport records the paths it carries, then sends them on.
+type recordingTransport struct {
+	mu    sync.Mutex
+	paths []string
+}
+
+func (rt *recordingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	rt.mu.Lock()
+	rt.paths = append(rt.paths, req.Method+" "+req.URL.Path)
+	rt.mu.Unlock()
+	return http.DefaultTransport.RoundTrip(req)
+}
+
+func (rt *recordingTransport) Do(req *http.Request) (*http.Response, error) {
+	return (&http.Client{Transport: rt}).Do(req)
+}
+
+func (rt *recordingTransport) seen() []string {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return append([]string(nil), rt.paths...)
+}
+
+// The egress headers go to the instance through the HTTP client the caller
+// gave the API calls, given to the client or to the request, as an
+// *http.Client or any other option.WithHTTPClient value.
+func TestMacosNewSendsEgressHeadersThroughTheCallersHTTPClient(t *testing.T) {
+	want := []string{"POST /v1/macos_instances", "PUT /instance/egress-headers"}
+
+	transport := &recordingTransport{}
+	client, _ := egressAPIWith(t, []option.RequestOption{option.WithHTTPClient(&http.Client{Transport: transport})})
+	set := egressSet
+	if _, err := client.MacosInstances.New(context.Background(), limrun.MacosInstanceNewParams{Spec: limrun.MacosInstanceNewParamsSpec{Egress: &limrun.MacosEgress{Headers: &set}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := transport.seen(); !reflect.DeepEqual(got, want) {
+		t.Errorf("client's transport saw %v, want %v", got, want)
+	}
+
+	doer := &recordingTransport{}
+	client, _ = egressAPI(t)
+	if _, err := client.MacosInstances.New(context.Background(), limrun.MacosInstanceNewParams{Spec: limrun.MacosInstanceNewParamsSpec{Egress: &limrun.MacosEgress{Headers: &set}}}, option.WithHTTPClient(doer)); err != nil {
+		t.Fatal(err)
+	}
+	if got := doer.seen(); !reflect.DeepEqual(got, want) {
+		t.Errorf("request's HTTP doer saw %v, want %v", got, want)
 	}
 }
 

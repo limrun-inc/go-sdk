@@ -9,12 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/limrun-inc/go-sdk/internal/direct"
 	"github.com/limrun-inc/go-sdk/internal/egress"
+	"github.com/limrun-inc/go-sdk/internal/requestconfig"
 	"github.com/limrun-inc/go-sdk/macos"
 	"github.com/limrun-inc/go-sdk/option"
 )
@@ -81,11 +83,16 @@ func (r *MacosInstanceService) newWithEgressHeaders(ctx context.Context, params 
 	labels[MacosEgressHeadersLabel] = MacosEgressHeadersLabelValue(set)
 	params.Metadata.Labels = labels
 
+	httpClient, err := r.instanceHTTPClient(ctx, opts...)
+	if err != nil {
+		return nil, err
+	}
 	instance, err := r.post(ctx, params, opts...)
 	if err != nil {
 		return nil, err
 	}
-	if err = putEgressHeadersWithRetry(ctx, direct.Client{URL: instance.Status.APIURL, Token: instance.Status.Token}, set); err == nil {
+	instanceAPI := direct.Client{URL: instance.Status.APIURL, Token: instance.Status.Token, HTTPClient: httpClient}
+	if err = putEgressHeadersWithRetry(ctx, instanceAPI, set); err == nil {
 		return instance, nil
 	}
 	deleted := false
@@ -97,6 +104,27 @@ func (r *MacosInstanceService) newWithEgressHeaders(ctx context.Context, params 
 	}
 	return nil, &MacosEgressHeadersError{Instance: instance, Deleted: deleted, Err: err}
 }
+
+// instanceHTTPClient is the HTTP client the request options give the API
+// calls, such as option.WithHTTPClient, so the requests New sends to the
+// instance itself go through the same transport, proxy, TLS settings and
+// timeouts.
+func (r *MacosInstanceService) instanceHTTPClient(ctx context.Context, opts ...option.RequestOption) (*http.Client, error) {
+	cfg, err := requestconfig.NewRequestConfig(ctx, http.MethodPut, "", nil, nil, slices.Concat(r.Options, opts)...)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.CustomHTTPDoer != nil {
+		return &http.Client{Transport: doerTransport{cfg.CustomHTTPDoer}}, nil
+	}
+	return cfg.HTTPClient, nil
+}
+
+// doerTransport sends requests through an option.WithHTTPClient value that is
+// not an *http.Client.
+type doerTransport struct{ doer requestconfig.HTTPDoer }
+
+func (t doerTransport) RoundTrip(req *http.Request) (*http.Response, error) { return t.doer.Do(req) }
 
 func putEgressHeadersWithRetry(ctx context.Context, d direct.Client, set MacosEgressHeaders) error {
 	if d.URL == "" || d.Token == "" {
