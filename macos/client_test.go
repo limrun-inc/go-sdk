@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
-	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -93,6 +92,22 @@ func guest(t *testing.T) (srv *httptest.Server, requests func() []recorded, sign
 			_, _ = w.Write([]byte("data: a\n\n: keepalive\n\ndata: b1\ndata: b2\n\n"))
 		case r.URL.Path == "/files":
 			_, _ = w.Write([]byte("mp4"))
+		case r.URL.Path == "/egress-headers" && r.Method == http.MethodPut:
+			// As limacvm answers: the set it applied, or a refusal in Vapor's error shape.
+			set, _ := body.(map[string]any)
+			w.Header().Set("Content-Type", "application/json")
+			if headers, _ := set["headers"].(map[string]any); headers["Authorization"] != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error":true,"reason":"Authorization is both a value and a secret"}`))
+				return
+			}
+			applied := map[string]any{"domains": set["domains"], "headers": map[string]any{}, "headersFromSecret": map[string]any{}}
+			for _, key := range []string{"headers", "headersFromSecret"} {
+				if set[key] != nil {
+					applied[key] = set[key]
+				}
+			}
+			_ = json.NewEncoder(w).Encode(applied)
 		case r.URL.Path == "/trusted-cas":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"sha256":"abc"}`))
@@ -120,18 +135,6 @@ func replies(msg map[string]any) []map[string]any {
 		}
 	case "enableSsh":
 		result["user"], result["port"] = "limrun", 22
-	case "setEgressHeaders":
-		headers, _ := msg["headers"].(map[string]any)
-		if _, ok := headers["Authorization"]; ok {
-			result["error"] = "Authorization is read from a secret"
-			break
-		}
-		names := []string{}
-		for name := range headers {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		result["headers"] = names
 	case "restoreSnapshot":
 		if msg["key"] == "broken" {
 			return []map[string]any{
@@ -603,30 +606,48 @@ func TestListSessionArtifactsByKind(t *testing.T) {
 }
 
 func TestSetEgressHeaders(t *testing.T) {
-	srv, _, signals := guest(t)
+	srv, requests, _ := guest(t)
 	ctx := context.Background()
 	mac := connect(t, srv.URL+"/")
 
-	names, err := mac.SetEgressHeaders(ctx, map[string]string{"X-Run-Id": "run-4812", "X-Team": "mobile"})
+	set := macos.EgressHeaders{
+		Domains:           []string{"api.example.com"},
+		Headers:           map[string]string{"X-Run-Id": "run-4812"},
+		HeadersFromSecret: map[string]string{"Authorization": "name/api-key"},
+	}
+	applied, err := mac.SetEgressHeaders(ctx, set)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"X-Run-Id", "X-Team"}; !reflect.DeepEqual(names, want) {
-		t.Errorf("names = %v, want %v", names, want)
+	if !reflect.DeepEqual(*applied, set) {
+		t.Errorf("applied = %+v, want %+v", applied, set)
 	}
-	if names, err := mac.SetEgressHeaders(ctx, nil); err != nil || len(names) != 0 {
-		t.Errorf("clearing = %v, %v", names, err)
+	if _, err := mac.SetEgressHeaders(ctx, macos.EgressHeaders{}); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := mac.SetEgressHeaders(ctx, map[string]string{"Authorization": "Bearer x"}); err == nil ||
-		!strings.Contains(err.Error(), "Authorization is read from a secret") {
-		t.Errorf("err = %v, want the instance's refusal", err)
+	_, err = mac.SetEgressHeaders(ctx, macos.EgressHeaders{
+		Domains: []string{"api.example.com"},
+		Headers: map[string]string{"Authorization": "Bearer x"},
+	})
+	if !limrun.IsDirectInstanceHTTPError(err, http.StatusBadRequest) ||
+		!strings.Contains(err.Error(), "Authorization is both a value and a secret") {
+		t.Errorf("err = %v, want the instance's 400 with its reason", err)
+	}
+
+	var got []string
+	for _, r := range requests() {
+		if r.Method != http.MethodPut || r.Path != "/egress-headers" || r.Auth != "Bearer control" {
+			t.Errorf("request = %s %s, Authorization %q", r.Method, r.Path, r.Auth)
+		}
+		raw, _ := json.Marshal(r.Body)
+		got = append(got, string(raw))
 	}
 	want := []string{
-		`{"headers":{"X-Run-Id":"run-4812","X-Team":"mobile"},"type":"setEgressHeaders"}`,
-		`{"headers":{},"type":"setEgressHeaders"}`,
-		`{"headers":{"Authorization":"Bearer x"},"type":"setEgressHeaders"}`,
+		`{"domains":["api.example.com"],"headers":{"X-Run-Id":"run-4812"},"headersFromSecret":{"Authorization":"name/api-key"}}`,
+		`{"domains":[]}`,
+		`{"domains":["api.example.com"],"headers":{"Authorization":"Bearer x"}}`,
 	}
-	if got := signals(); !reflect.DeepEqual(got, want) {
-		t.Errorf("signals = %v, want %v", got, want)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("bodies = %v, want %v", got, want)
 	}
 }

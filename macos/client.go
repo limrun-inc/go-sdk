@@ -187,23 +187,40 @@ func (c *Client) EnableSSH(ctx context.Context, publicKey string) (*SSHAccess, e
 	return &access, nil
 }
 
-// SetEgressHeaders sets the headers the instance adds to its own requests to
-// the domains in its spec's EgressHeaders, by name. The values stay in the
-// instance's memory, and each call replaces the values sent before; an empty
-// or nil map clears them. A name may not also be in the spec's
-// EgressHeaders.HeadersFromSecret. It needs a full-control token and an
-// instance created with EgressHeaders, and returns the header names.
-func (c *Client) SetEgressHeaders(ctx context.Context, headers map[string]string) ([]string, error) {
-	if headers == nil {
-		headers = map[string]string{}
+// EgressHeaders is a macOS instance's set of egress headers: the domains whose
+// requests from the instance carry headers, next to Limrun-Instance-Id, with no
+// tunnel, and the headers, as values and as secret references.
+type EgressHeaders struct {
+	// Domains are exact names such as api.example.com, or *. wildcards that
+	// cover subdomains only.
+	Domains []string `json:"domains"`
+	// Headers are header values, by name.
+	Headers map[string]string `json:"headers,omitempty"`
+	// HeadersFromSecret maps header names to secret TIDs or name/<exact-name>,
+	// which the instance reads with its own role.
+	HeadersFromSecret map[string]string `json:"headersFromSecret,omitempty"`
+}
+
+// SetEgressHeaders replaces the instance's whole set of egress headers. Send
+// the Domains and HeadersFromSecret the instance was created with in its
+// spec's EgressHeaders, plus Headers. The values stay in the instance's
+// memory, never stored with it, and a name may not be both a value and a
+// secret. It needs a full-control token, and the first call can take over a
+// minute while the guest trusts the inspection CA. It returns the set the
+// instance applied, which never holds a secret's value.
+//
+// A refused set fails with status 400, a secret that can never be read with
+// 503, and a secret read that may pass on retry with 502; match them with
+// limrun.IsDirectInstanceHTTPError.
+func (c *Client) SetEgressHeaders(ctx context.Context, set EgressHeaders) (*EgressHeaders, error) {
+	if set.Domains == nil {
+		set.Domains = []string{}
 	}
-	var result struct {
-		Headers []string `json:"headers"`
+	var applied EgressHeaders
+	if err := c.http.JSON(ctx, "PUT", "egress-headers", set, &applied); err != nil {
+		return nil, withReason(err)
 	}
-	if err := c.call(ctx, "setEgressHeaders", map[string]any{"headers": headers}, &result, 0); err != nil {
-		return nil, err
-	}
-	return result.Headers, nil
+	return &applied, nil
 }
 
 // RestoreSnapshotOptions configures RestoreSnapshot.
