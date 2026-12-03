@@ -6,12 +6,11 @@
 
 <!-- x-release-please-end -->
 
-The Limrun Go library provides access to the [Limrun API](https://lim.run),
+The Limrun Go library provides access to the [Limrun API](https://docs.limrun.com),
 iOS simulators, Android emulators, macOS virtual machines, and Xcode and Gradle
 build sandboxes.
 It includes app monitoring, log streams, file sync, and network tunnels.
 
-The REST client is generated with [Stainless](https://www.stainless.com/).
 The instance clients and helpers follow the TypeScript SDK's protocols.
 
 See the [examples index](examples/README.md) for the Go equivalents of all TypeScript SDK examples, including simulator monitoring, builds, recording, and fullstack integration.
