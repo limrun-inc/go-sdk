@@ -16,8 +16,9 @@ import (
 	"github.com/limrun-inc/go-sdk/internal/stream"
 )
 
-// ErrUnavailable means the daemon answered 404: it predates snapshot requests or keeps no
-// snapshots.
+// ErrUnavailable means the daemon answered POST /snapshot with 404: it predates snapshot requests
+// or keeps no snapshots. A 404 on the status that follows is returned as the daemon's error, since
+// the request was taken and a caller must not send it again another way.
 var ErrUnavailable = errors.New("disk snapshot requests are unavailable; this instance may predate them or no longer exist")
 
 // retry is how long to wait between reads of a daemon that answers JSON, and before reopening a
@@ -56,7 +57,7 @@ func Follow[T any](ctx context.Context, c direct.Client, request any, take func(
 	for {
 		res, err := c.DoWithHeader(ctx, http.MethodGet, url, nil, http.Header{"Accept": {"text/event-stream"}}, -1)
 		if err != nil {
-			return unavailable(err)
+			return err
 		}
 		if !strings.Contains(res.Header.Get("Content-Type"), "text/event-stream") {
 			var status T

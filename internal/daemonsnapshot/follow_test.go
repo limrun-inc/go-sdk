@@ -94,3 +94,19 @@ func TestFollowReturnsTheDaemonsReason(t *testing.T) {
 		t.Fatalf("Follow = %v, want the 400", err)
 	}
 }
+
+func TestFollowDoesNotCallAMissingStatusUnavailable(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			_, _ = w.Write([]byte(`{"phase":"pending"}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	// The request was taken, so the caller must not send it again another way.
+	_, err := follow(t, srv)
+	if errors.Is(err, daemonsnapshot.ErrUnavailable) || !direct.IsHTTPError(err, http.StatusNotFound) {
+		t.Fatalf("Follow = %v, want the 404 itself", err)
+	}
+}

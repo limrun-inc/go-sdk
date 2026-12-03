@@ -198,7 +198,9 @@ type RestoreSnapshotOptions struct {
 	RestoreKeys []string
 	// EncryptionKey is a base64 AES-256 key, 32 random bytes, that encrypts the
 	// save and decrypts the restore. Limrun stores no copy, so a lost key makes
-	// the snapshot unreadable. Generate one with `openssl rand -base64 32`.
+	// the snapshot unreadable. Generate one with `openssl rand -base64 32`. An
+	// instance from before encrypted snapshots answers
+	// ErrSnapshotEncryptionUnsupported and restores nothing.
 	EncryptionKey string
 	// OnProgress is called once per distinct state, and again as the download
 	// progresses.
@@ -212,7 +214,10 @@ type RestoreSnapshotOptions struct {
 // SnapshotProgress is a restore's progress, as the instance reports it.
 type SnapshotProgress struct {
 	// Phase is one of "resolving", "downloading", "extracting", "restored",
-	// "skipped" or "failed". New values may be added over time.
+	// "skipped" or "failed". New values may be added over time. A request with
+	// neither Key nor RestoreKeys restores nothing, and reports the save the
+	// instance runs when it terminates instead: Phase is then the save's, such
+	// as "idle".
 	Phase string `json:"phase"`
 	// Key is the asset name the restore matched.
 	Key string `json:"key,omitempty"`
@@ -235,7 +240,7 @@ type SnapshotProgress struct {
 // Each restore key is tried in order: its exact name first, then the newest
 // asset whose name starts with it, skipping snapshots saved on another macOS
 // build. Without RestoreKeys, Key is restored. Without either, nothing is
-// restored. Call it once the instance is ready and before using the guest;
+// restored, and the result is the save's state. Call it once the instance is ready and before using the guest;
 // asking again joins the restore already running. It returns the final
 // progress event, and OnProgress sees every event, with byte counts while
 // downloading. A stream that ends before a terminal phase (restored, skipped
@@ -250,8 +255,18 @@ func (c *Client) RestoreSnapshot(ctx context.Context, opts RestoreSnapshotOption
 	if !errors.Is(err, daemonsnapshot.ErrUnavailable) {
 		return progress, err
 	}
+	// Every instance that encrypts snapshots takes POST /snapshot. An older one would ignore the
+	// key and save the guest unencrypted, so it gets no request at all.
+	if request.EncryptionKey != "" {
+		return nil, ErrSnapshotEncryptionUnsupported
+	}
 	return c.restoreOverSignaling(ctx, request, opts.OnProgress)
 }
+
+// ErrSnapshotEncryptionUnsupported means RestoreSnapshot was given an
+// EncryptionKey and the instance predates encrypted snapshots. Nothing was
+// restored, and the instance saves nothing. A new instance takes the key.
+var ErrSnapshotEncryptionUnsupported = errors.New("this instance predates encrypted disk snapshots, so it cannot take an encryption key; create a new instance")
 
 type snapshotRequest struct {
 	Key           string   `json:"key,omitempty"`
@@ -293,9 +308,7 @@ func (r snapshotReport) progress(restores bool) SnapshotProgress {
 		Reason:    r.Restore.Reason,
 		Message:   r.Restore.Message,
 	}
-	if r.Restore.Bytes > 0 {
-		p.TotalBytes, p.DoneBytes = r.Restore.Bytes, r.Restore.DoneBytes
-	}
+	p.TotalBytes, p.DoneBytes = r.Restore.Bytes, r.Restore.DoneBytes
 	return p
 }
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -127,7 +128,11 @@ func replies(msg map[string]any) []map[string]any {
 			}
 		}
 		if msg["key"] == nil {
-			return []map[string]any{{"type": "restoreSnapshotResult", "progress": map[string]any{"phase": "skipped"}}}
+			// A request that restores nothing reports the save.
+			return []map[string]any{
+				{"type": "restoreSnapshotProgress", "progress": map[string]any{"phase": "idle"}},
+				{"type": "restoreSnapshotResult", "progress": map[string]any{"phase": "idle"}},
+			}
 		}
 		return []map[string]any{
 			{"type": "restoreSnapshotProgress", "progress": map[string]any{"phase": "resolving"}},
@@ -221,9 +226,13 @@ func TestClientSendsEachRequest(t *testing.T) {
 	if !reflect.DeepEqual(progress, wantProgress) {
 		t.Errorf("progress = %+v, want %+v", progress, wantProgress)
 	}
-	// Empty fields stay out of the request.
-	if skipped, err := mac.RestoreSnapshot(ctx, macos.RestoreSnapshotOptions{}); err != nil || skipped.Phase != "skipped" {
-		t.Fatalf("RestoreSnapshot = %+v, %v", skipped, err)
+	// Empty fields stay out of the request, and a request that restores nothing reports the save.
+	if save, err := mac.RestoreSnapshot(ctx, macos.RestoreSnapshotOptions{}); err != nil || save.Phase != "idle" {
+		t.Fatalf("RestoreSnapshot = %+v, %v", save, err)
+	}
+	// This instance predates POST /snapshot, so it would ignore an encryption key: nothing is sent.
+	if got, err := mac.RestoreSnapshot(ctx, macos.RestoreSnapshotOptions{Key: "my-mac", EncryptionKey: "a2V5"}); !errors.Is(err, macos.ErrSnapshotEncryptionUnsupported) || got != nil {
+		t.Fatalf("RestoreSnapshot with a key on an older instance = %+v, %v", got, err)
 	}
 	duration := 100
 	for _, err := range []error{
@@ -249,8 +258,8 @@ func TestClientSendsEachRequest(t *testing.T) {
 		}
 		http = append(http, r.Method+" "+r.Path)
 	}
-	// This instance predates POST /snapshot, so both restores fall back to signaling.
-	if want := []string{"POST /exec", "GET /exec/run-1/events?follow=true", "POST /snapshot", "POST /snapshot"}; !reflect.DeepEqual(http, want) {
+	// This instance predates POST /snapshot, so the restores without a key fall back to signaling.
+	if want := []string{"POST /exec", "GET /exec/run-1/events?follow=true", "POST /snapshot", "POST /snapshot", "POST /snapshot"}; !reflect.DeepEqual(http, want) {
 		t.Errorf("HTTP requests = %v, want %v", http, want)
 	}
 	want := []string{
@@ -347,8 +356,9 @@ func TestRestoreSnapshotFollowsTheStatusStream(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte(": keepalive\n\n" +
-			`id: 1` + "\nevent: snapshot\ndata: " + `{"restore":{"phase":"downloading","key":"my-mac","bytes":10,"doneBytes":4},` + save + "}\n\n" +
-			`id: 2` + "\nevent: snapshot\ndata: " + `{"restore":{"phase":"restored","key":"my-mac","matchKind":"exact_hit","bytes":10,"doneBytes":10},` + save + "}\n\n"))
+			`id: 1` + "\nevent: snapshot\ndata: " + `{"restore":{"phase":"downloading","key":"my-mac","doneBytes":2},` + save + "}\n\n" +
+			`id: 2` + "\nevent: snapshot\ndata: " + `{"restore":{"phase":"downloading","key":"my-mac","bytes":10,"doneBytes":4},` + save + "}\n\n" +
+			`id: 3` + "\nevent: snapshot\ndata: " + `{"restore":{"phase":"restored","key":"my-mac","matchKind":"exact_hit","bytes":10,"doneBytes":10},` + save + "}\n\n"))
 		w.(http.Flusher).Flush()
 		// The instance keeps the stream open; the client closes it once the restore ended.
 		<-r.Context().Done()
@@ -371,6 +381,8 @@ func TestRestoreSnapshotFollowsTheStatusStream(t *testing.T) {
 	}
 	wantProgress := []macos.SnapshotProgress{
 		{Phase: "resolving"},
+		// A download that has not learned its total yet still reports its progress.
+		{Phase: "downloading", Key: "my-mac", DoneBytes: 2},
 		{Phase: "downloading", Key: "my-mac", TotalBytes: 10, DoneBytes: 4},
 		want,
 	}
