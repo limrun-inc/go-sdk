@@ -44,12 +44,8 @@ $ go mod edit -replace github.com/limrun-inc/go-sdk=/path/to/go-sdk
 
 ## Running tests
 
-Most tests require you to [set up a mock server](https://github.com/stoplightio/prism) against the OpenAPI spec to run the tests.
-
-```sh
-# you will need npm installed
-$ npx prism mock path/to/your/openapi.yml
-```
+Most tests run against a [Prism](https://github.com/stoplightio/prism) mock server built from `testdata/openapi.yaml`.
+`./scripts/test` starts it for you (you will need npm installed):
 
 ```sh
 $ ./scripts/test
