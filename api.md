@@ -34,7 +34,11 @@ instance-gone errors.
 
 Gradle instances take `Spec.Snapshot` at creation, with a key and restore keys
 like Xcode's. `FollowSnapshot` and the standalone `FollowGradleSnapshot` follow
-the restore after creation or the save at deletion the same way.
+the restore after creation or the save at deletion the same way. To keep the
+keys off the instance's spec, or to encrypt the snapshot, tell the running
+instance instead: the Gradle client's `RestoreSnapshot` sends the keys and an
+optional `EncryptionKey`, then reports the restore to `OnUpdate`, with
+`DoneBytes` as the download moves. Limrun stores no copy of the encryption key.
 
 A macOS disk snapshot keeps the files the guest changed between instances and
 restores only onto the macOS build that saved it. It is an asset of kind
@@ -45,8 +49,10 @@ on the names it restores from, wildcarded for prefixes such as
 `asset:name/my-mac*:read`, and create, upload and update on the name it saves
 under. Once the instance is ready, the guest client's `RestoreSnapshot` restores
 the first match of its restore keys, streams progress to `OnProgress`, and sets
-the key the instance saves under when it terminates. The instance reports that
-save in `Status.Snapshot.Save`.
+the key the instance saves under when it terminates. An `EncryptionKey`
+encrypts the save and decrypts the restore; Limrun stores no copy, so a lost key
+makes the snapshot unreadable. The instance reports that save in
+`Status.Snapshot.Save`.
 
 ## Instance clients
 

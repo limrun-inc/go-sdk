@@ -25,6 +25,7 @@ import (
 	"github.com/limrun-inc/go-sdk/build"
 	"github.com/limrun-inc/go-sdk/internal/applog"
 	"github.com/limrun-inc/go-sdk/internal/control"
+	"github.com/limrun-inc/go-sdk/internal/daemonsnapshot"
 	"github.com/limrun-inc/go-sdk/internal/direct"
 	"github.com/limrun-inc/go-sdk/session"
 	"github.com/limrun-inc/go-sdk/tunnel"
@@ -195,8 +196,17 @@ type RestoreSnapshotOptions struct {
 	// RestoreKeys are asset names, or name prefixes, to restore from, in order.
 	// They default to Key.
 	RestoreKeys []string
-	// OnProgress is called for every progress event the instance reports.
+	// EncryptionKey is a base64 AES-256 key, 32 random bytes, that encrypts the
+	// save and decrypts the restore. Limrun stores no copy, so a lost key makes
+	// the snapshot unreadable. Generate one with `openssl rand -base64 32`.
+	EncryptionKey string
+	// OnProgress is called once per distinct state, and again as the download
+	// progresses.
 	OnProgress func(SnapshotProgress)
+	// Timeout bounds the wait for the restore to end on an instance that takes
+	// the request over HTTP. It defaults to twenty minutes, past the instance's
+	// own fifteen-minute bound.
+	Timeout time.Duration
 }
 
 // SnapshotProgress is a restore's progress, as the instance reports it.
@@ -230,7 +240,107 @@ type SnapshotProgress struct {
 // progress event, and OnProgress sees every event, with byte counts while
 // downloading. A stream that ends before a terminal phase (restored, skipped
 // or failed) is an error, returned with the last event seen.
+//
+// The request goes to the instance's POST /snapshot, and the restore is
+// followed on its status stream. An instance from before them takes the
+// request over signaling instead.
 func (c *Client) RestoreSnapshot(ctx context.Context, opts RestoreSnapshotOptions) (*SnapshotProgress, error) {
+	request := snapshotRequest{opts.Key, opts.RestoreKeys, opts.EncryptionKey}
+	progress, err := c.restoreOverHTTP(ctx, request, opts)
+	if !errors.Is(err, daemonsnapshot.ErrUnavailable) {
+		return progress, err
+	}
+	return c.restoreOverSignaling(ctx, request, opts.OnProgress)
+}
+
+type snapshotRequest struct {
+	Key           string   `json:"key,omitempty"`
+	RestoreKeys   []string `json:"restoreKeys,omitempty"`
+	EncryptionKey string   `json:"encryptionKey,omitempty"`
+}
+
+// snapshotReport is the status the instance answers POST and GET /snapshot with.
+type snapshotReport struct {
+	Restore struct {
+		Phase     string `json:"phase"`
+		Key       string `json:"key"`
+		MatchKind string `json:"matchKind"`
+		Source    string `json:"source"`
+		Bytes     int64  `json:"bytes"`
+		DoneBytes int64  `json:"doneBytes"`
+		Reason    string `json:"reason"`
+		Message   string `json:"message"`
+	} `json:"restore"`
+	Save struct {
+		Phase   string `json:"phase"`
+		Key     string `json:"key"`
+		Reason  string `json:"reason"`
+		Message string `json:"message"`
+	} `json:"save"`
+}
+
+// progress returns the report in the shape signaling's progress events have. A
+// request for no restore reports the save, as signaling does.
+func (r snapshotReport) progress(restores bool) SnapshotProgress {
+	if !restores {
+		return SnapshotProgress{Phase: r.Save.Phase, Key: r.Save.Key, Reason: r.Save.Reason, Message: r.Save.Message}
+	}
+	p := SnapshotProgress{
+		Phase:     r.Restore.Phase,
+		Key:       r.Restore.Key,
+		MatchKind: r.Restore.MatchKind,
+		Source:    r.Restore.Source,
+		Reason:    r.Restore.Reason,
+		Message:   r.Restore.Message,
+	}
+	if r.Restore.Bytes > 0 {
+		p.TotalBytes, p.DoneBytes = r.Restore.Bytes, r.Restore.DoneBytes
+	}
+	return p
+}
+
+func isRestoreTerminal(phase string) bool {
+	switch phase {
+	case "disabled", "restored", "skipped", "failed":
+		return true
+	}
+	return false
+}
+
+// restoreOverHTTP sends the request with POST /snapshot and follows the status
+// stream until the restore ends. It returns daemonsnapshot.ErrUnavailable when
+// the instance has no POST /snapshot.
+func (c *Client) restoreOverHTTP(ctx context.Context, request snapshotRequest, opts RestoreSnapshotOptions) (*SnapshotProgress, error) {
+	restores := len(request.RestoreKeys) > 0 || request.Key != ""
+	timeout := opts.Timeout
+	if timeout == 0 {
+		timeout = 20 * time.Minute
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	var last *SnapshotProgress
+	err := daemonsnapshot.Follow(waitCtx, c.http, request, func(report snapshotReport) bool {
+		current := report.progress(restores)
+		if (last == nil || *last != current) && opts.OnProgress != nil {
+			opts.OnProgress(current)
+		}
+		last = &current
+		return !restores || isRestoreTerminal(report.Restore.Phase)
+	})
+	if err != nil && errors.Is(waitCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+		message := fmt.Sprintf("timed out after %.0fs waiting for the disk snapshot restore to finish", timeout.Seconds())
+		if last != nil {
+			message += " (last phase: " + last.Phase + ")"
+		}
+		return last, errors.New(message)
+	}
+	return last, err
+}
+
+// restoreOverSignaling sends the request as a restoreSnapshot command, which
+// every instance takes. Progress arrives as restoreSnapshotProgress before the
+// result.
+func (c *Client) restoreOverSignaling(ctx context.Context, params snapshotRequest, onProgress func(SnapshotProgress)) (*SnapshotProgress, error) {
 	id := control.ID()
 	var mu sync.Mutex
 	var last *SnapshotProgress
@@ -238,15 +348,11 @@ func (c *Client) RestoreSnapshot(ctx context.Context, opts RestoreSnapshotOption
 		mu.Lock()
 		last = &progress
 		mu.Unlock()
-		if opts.OnProgress != nil {
-			opts.OnProgress(progress)
+		if onProgress != nil {
+			onProgress(progress)
 		}
 	})
 	defer c.restores.Delete(id)
-	params := struct {
-		Key         string   `json:"key,omitempty"`
-		RestoreKeys []string `json:"restoreKeys,omitempty"`
-	}{opts.Key, opts.RestoreKeys}
 	// A restore downloads the whole disk, so it waits as long as ctx and the connection last.
 	data, err := c.signal.CallID(ctx, id, "restoreSnapshot", params, control.NoTimeout)
 	mu.Lock()
@@ -266,8 +372,8 @@ func (c *Client) RestoreSnapshot(ctx context.Context, opts RestoreSnapshotOption
 		return seen, err
 	}
 	if result.Progress != nil {
-		if opts.OnProgress != nil && (seen == nil || *seen != *result.Progress) {
-			opts.OnProgress(*result.Progress)
+		if onProgress != nil && (seen == nil || *seen != *result.Progress) {
+			onProgress(*result.Progress)
 		}
 		return result.Progress, nil
 	}

@@ -249,7 +249,8 @@ func TestClientSendsEachRequest(t *testing.T) {
 		}
 		http = append(http, r.Method+" "+r.Path)
 	}
-	if want := []string{"POST /exec", "GET /exec/run-1/events?follow=true"}; !reflect.DeepEqual(http, want) {
+	// This instance predates POST /snapshot, so both restores fall back to signaling.
+	if want := []string{"POST /exec", "GET /exec/run-1/events?follow=true", "POST /snapshot", "POST /snapshot"}; !reflect.DeepEqual(http, want) {
 		t.Errorf("HTTP requests = %v, want %v", http, want)
 	}
 	want := []string{
@@ -307,6 +308,86 @@ func TestRestoreSnapshotReturnsAFailedRestore(t *testing.T) {
 	last, err := connect(t, srv.URL).RestoreSnapshot(context.Background(), macos.RestoreSnapshotOptions{Key: "broken"})
 	if err != nil || last.Phase != "failed" || last.Reason != "download_failed" {
 		t.Fatalf("RestoreSnapshot = %+v, %v", last, err)
+	}
+}
+
+func TestRestoreSnapshotFollowsTheStatusStream(t *testing.T) {
+	var mu sync.Mutex
+	var reqs []recorded
+	var signaled []string
+	upgrader := websocket.Upgrader{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/signaling" {
+			ws, err := upgrader.Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer ws.Close()
+			for {
+				_, raw, err := ws.ReadMessage()
+				if err != nil {
+					return
+				}
+				mu.Lock()
+				signaled = append(signaled, string(raw))
+				mu.Unlock()
+			}
+		}
+		raw, _ := io.ReadAll(r.Body)
+		var body any
+		_ = json.Unmarshal(raw, &body)
+		mu.Lock()
+		reqs = append(reqs, recorded{r.Method, r.URL.Path + " " + r.Header.Get("Accept"), r.Header.Get("Authorization"), body})
+		mu.Unlock()
+		save := `"save":{"phase":"idle"}`
+		if r.Method == http.MethodPost {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"restore":{"phase":"resolving"},` + save + `}`))
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte(": keepalive\n\n" +
+			`id: 1` + "\nevent: snapshot\ndata: " + `{"restore":{"phase":"downloading","key":"my-mac","bytes":10,"doneBytes":4},` + save + "}\n\n" +
+			`id: 2` + "\nevent: snapshot\ndata: " + `{"restore":{"phase":"restored","key":"my-mac","matchKind":"exact_hit","bytes":10,"doneBytes":10},` + save + "}\n\n"))
+		w.(http.Flusher).Flush()
+		// The instance keeps the stream open; the client closes it once the restore ended.
+		<-r.Context().Done()
+	}))
+	t.Cleanup(srv.Close)
+
+	encryptionKey := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))
+	var progress []macos.SnapshotProgress
+	restored, err := connect(t, srv.URL).RestoreSnapshot(context.Background(), macos.RestoreSnapshotOptions{
+		Key:           "my-mac",
+		EncryptionKey: encryptionKey,
+		OnProgress:    func(p macos.SnapshotProgress) { progress = append(progress, p) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := macos.SnapshotProgress{Phase: "restored", Key: "my-mac", MatchKind: "exact_hit", TotalBytes: 10, DoneBytes: 10}
+	if *restored != want {
+		t.Errorf("restored = %+v, want %+v", restored, want)
+	}
+	wantProgress := []macos.SnapshotProgress{
+		{Phase: "resolving"},
+		{Phase: "downloading", Key: "my-mac", TotalBytes: 10, DoneBytes: 4},
+		want,
+	}
+	if !reflect.DeepEqual(progress, wantProgress) {
+		t.Errorf("progress = %+v, want %+v", progress, wantProgress)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	wantReqs := []recorded{
+		{"POST", "/snapshot ", "Bearer control", map[string]any{"key": "my-mac", "encryptionKey": encryptionKey}},
+		{"GET", "/snapshot text/event-stream", "Bearer control", nil},
+	}
+	if !reflect.DeepEqual(reqs, wantReqs) {
+		t.Errorf("requests = %+v, want %+v", reqs, wantReqs)
+	}
+	if len(signaled) != 0 {
+		t.Errorf("signaled %v, want nothing", signaled)
 	}
 }
 
