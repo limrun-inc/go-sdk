@@ -145,6 +145,8 @@ func replies(msg map[string]any) []map[string]any {
 		result["recordingId"] = "rec-1"
 	case "launchApp":
 		result["bundleId"], result["pid"], result["launched"] = "com.example.app", 42, true
+	case "acceptAuthDialog":
+		result["app"], result["message"] = "SecurityAgent", "Allow administrator access for a script started by bash?"
 	case "appLogTail":
 		result["bundleId"], result["logs"] = msg["bundleId"], "one\ntwo"
 	case "appInstallation":
@@ -597,6 +599,10 @@ func TestRecordingsCapturesAndTrustedCAs(t *testing.T) {
 	if err != nil || trusted.SHA256 != "abc" {
 		t.Fatalf("AddCACertificate = %+v, %v", trusted, err)
 	}
+	dialog, err := mac.AcceptAuthDialog(ctx)
+	if err != nil || *dialog != (macos.AuthDialogResult{App: "SecurityAgent", Message: "Allow administrator access for a script started by bash?"}) {
+		t.Fatalf("AcceptAuthDialog = %+v, %v", dialog, err)
+	}
 
 	var http []string
 	for _, r := range requests() {
@@ -618,6 +624,7 @@ func TestRecordingsCapturesAndTrustedCAs(t *testing.T) {
 		`{"type":"stopEventCapture"}`,
 		`{"ttlSeconds":3600,"type":"startPerformanceCapture"}`,
 		`{"type":"stopPerformanceCapture"}`,
+		`{"type":"acceptAuthDialog"}`,
 	}
 	if got := signals(); !reflect.DeepEqual(got, want) {
 		t.Errorf("signals =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
