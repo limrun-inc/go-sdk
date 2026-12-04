@@ -17,8 +17,9 @@ import (
 )
 
 // ErrUnavailable means the daemon answered POST /snapshot with 404: it predates snapshot requests
-// or keeps no snapshots. A 404 on the status that follows is returned as the daemon's error, since
-// the request was taken and a caller must not send it again another way.
+// or keeps no snapshots. A 404 on the status that follows is a plain error, neither ErrUnavailable
+// nor a missing instance, since the request was taken and a caller must not send it again another
+// way.
 var ErrUnavailable = errors.New("disk snapshot requests are unavailable; this instance may predate them or no longer exist")
 
 // retry is how long to wait between reads of a daemon that answers JSON, and before reopening a
@@ -57,7 +58,7 @@ func Follow[T any](ctx context.Context, c direct.Client, request any, take func(
 	for {
 		res, err := c.DoWithHeader(ctx, http.MethodGet, url, nil, http.Header{"Accept": {"text/event-stream"}}, -1)
 		if err != nil {
-			return err
+			return statusError(err)
 		}
 		if !strings.Contains(res.Header.Get("Content-Type"), "text/event-stream") {
 			var status T
@@ -106,6 +107,16 @@ func Follow[T any](ctx context.Context, c direct.Client, request any, take func(
 		case <-timer.C:
 		}
 	}
+}
+
+// statusError keeps a 404 on the status from reading as the REST client's missing instance. The
+// instance took the request, so a caller must not take it for a gone one and replace it.
+func statusError(err error) error {
+	var httpErr *direct.HTTPError
+	if errors.As(err, &httpErr) && httpErr.Status == http.StatusNotFound {
+		return errors.New(httpErr.Error())
+	}
+	return err
 }
 
 func unavailable(err error) error {

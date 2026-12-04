@@ -7,9 +7,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 
+	"github.com/limrun-inc/go-sdk/internal/apierror"
 	"github.com/limrun-inc/go-sdk/internal/daemonsnapshot"
 	"github.com/limrun-inc/go-sdk/internal/direct"
 )
@@ -105,8 +107,10 @@ func TestFollowDoesNotCallAMissingStatusUnavailable(t *testing.T) {
 	}))
 	defer srv.Close()
 	// The request was taken, so the caller must not send it again another way.
+	// Nor is the instance gone, so the error is not the REST client's 404.
 	_, err := follow(t, srv)
-	if errors.Is(err, daemonsnapshot.ErrUnavailable) || !direct.IsHTTPError(err, http.StatusNotFound) {
-		t.Fatalf("Follow = %v, want the 404 itself", err)
+	var missing *apierror.Error
+	if err == nil || errors.Is(err, daemonsnapshot.ErrUnavailable) || errors.As(err, &missing) || !strings.Contains(err.Error(), "404") {
+		t.Fatalf("Follow = %v, want a plain error naming the 404", err)
 	}
 }
