@@ -200,6 +200,10 @@ progress, err := guest.RestoreSnapshot(ctx, macos.RestoreSnapshotOptions{
 `progress.Phase` ends as `restored`, `skipped` or `failed`. Delete the instance
 with `client.MacosInstances.Delete` when you are done.
 
+To encrypt the snapshot, set `EncryptionKey` to a base64 AES-256 key, such as
+the output of `openssl rand -base64 32`, on every restore of that snapshot.
+Limrun stores no copy, so a lost key makes the snapshot unreadable.
+
 ### Request fields
 
 The limrun library uses the [`omitzero`](https://tip.golang.org/doc/go1.24#encodingjsonpkgencodingjson)
