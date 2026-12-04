@@ -3,7 +3,6 @@ package android
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/url"
 	"regexp"
 	"time"
@@ -72,6 +71,9 @@ func (c *Client) InstallAppByName(ctx context.Context, assetName string, opts *A
 	if assetName == "" {
 		return nil, errors.New("assetName must not be empty")
 	}
+	if opts != nil && opts.MD5 != "" {
+		return nil, errors.New("MD5 applies to URLs only; a named asset uses its stored checksum")
+	}
 	return c.installApp(ctx, map[string]any{"assetName": assetName}, opts)
 }
 
@@ -95,7 +97,7 @@ func (c *Client) installApp(ctx context.Context, params map[string]any, opts *Ap
 	}
 	if r.Result != "success" {
 		if r.Message == "" {
-			return nil, fmt.Errorf("app installation failed: %s", r.Result)
+			return nil, errors.New("app installation failed")
 		}
 		return nil, errors.New(r.Message)
 	}
