@@ -204,6 +204,11 @@ To encrypt the snapshot, set `EncryptionKey` to a base64 AES-256 key, such as
 the output of `openssl rand -base64 32`, on every restore of that snapshot.
 Limrun stores no copy, so a lost key makes the snapshot unreadable.
 
+To keep build output or secrets out of the snapshot, set `ExcludePaths` with
+the key, such as `[]string{"~/**/node_modules", "~/MyApp/.env"}`. Each path,
+absolute or relative to the guest user's home, leaves out what it names and
+everything under it.
+
 ### Request fields
 
 The limrun library uses the [`omitzero`](https://tip.golang.org/doc/go1.24#encodingjsonpkgencodingjson)

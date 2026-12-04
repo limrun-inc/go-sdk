@@ -370,6 +370,7 @@ func TestRestoreSnapshotFollowsTheStatusStream(t *testing.T) {
 	restored, err := connect(t, srv.URL).RestoreSnapshot(context.Background(), macos.RestoreSnapshotOptions{
 		Key:           "my-mac",
 		EncryptionKey: encryptionKey,
+		ExcludePaths:  []string{"~/**/node_modules"},
 		OnProgress:    func(p macos.SnapshotProgress) { progress = append(progress, p) },
 	})
 	if err != nil {
@@ -392,7 +393,7 @@ func TestRestoreSnapshotFollowsTheStatusStream(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	wantReqs := []recorded{
-		{"POST", "/snapshot ", "Bearer control", map[string]any{"key": "my-mac", "encryptionKey": encryptionKey}},
+		{"POST", "/snapshot ", "Bearer control", map[string]any{"key": "my-mac", "encryptionKey": encryptionKey, "excludePaths": []any{"~/**/node_modules"}}},
 		{"GET", "/snapshot text/event-stream", "Bearer control", nil},
 	}
 	if !reflect.DeepEqual(reqs, wantReqs) {
