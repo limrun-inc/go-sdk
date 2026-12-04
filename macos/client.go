@@ -202,6 +202,13 @@ type RestoreSnapshotOptions struct {
 	// instance from before encrypted snapshots answers
 	// ErrSnapshotEncryptionUnsupported and restores nothing.
 	EncryptionKey string
+	// ExcludePaths are guest paths the save under Key leaves out, each with
+	// everything under it, such as build output or secrets. A path is absolute
+	// or relative to the guest user's home, and may use *, ? and [...] within a
+	// segment, a backslash escaping each, and ** for any number of segments, as
+	// in ~/**/node_modules. Matching ignores case, as the guest's disk does. Up
+	// to 100. They need Key and are fixed with it.
+	ExcludePaths []string
 	// OnProgress is called once per distinct state, and again as the download
 	// progresses.
 	OnProgress func(SnapshotProgress)
@@ -250,7 +257,7 @@ type SnapshotProgress struct {
 // followed on its status stream. An instance from before them takes the
 // request over signaling instead.
 func (c *Client) RestoreSnapshot(ctx context.Context, opts RestoreSnapshotOptions) (*SnapshotProgress, error) {
-	request := snapshotRequest{opts.Key, opts.RestoreKeys, opts.EncryptionKey}
+	request := snapshotRequest{opts.Key, opts.RestoreKeys, opts.EncryptionKey, opts.ExcludePaths}
 	progress, err := c.restoreOverHTTP(ctx, request, opts)
 	if !errors.Is(err, daemonsnapshot.ErrUnavailable) {
 		return progress, err
@@ -272,6 +279,7 @@ type snapshotRequest struct {
 	Key           string   `json:"key,omitempty"`
 	RestoreKeys   []string `json:"restoreKeys,omitempty"`
 	EncryptionKey string   `json:"encryptionKey,omitempty"`
+	ExcludePaths  []string `json:"excludePaths,omitempty"`
 }
 
 // snapshotReport is the status the instance answers POST and GET /snapshot with.
