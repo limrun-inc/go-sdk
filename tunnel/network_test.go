@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/limrun-inc/go-sdk/internal"
 )
 
 func wsURL(s string) string { return "ws" + strings.TrimPrefix(s, "http") }
@@ -320,5 +322,22 @@ func TestInspectionRejectsMalformedFrames(t *testing.T) {
 	event, e := DecodeInspectionSSEEvent("1", string(raw))
 	if e != nil || string(event.Body) != "f" {
 		t.Fatalf("%v %v", event, e)
+	}
+}
+
+func TestDialWebSocketSendsUserAgent(t *testing.T) {
+	userAgent := make(chan string, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		userAgent <- r.Header.Get("User-Agent")
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if conn, err := dialWebSocket(ctx, wsURL(server.URL), "token", nil); err == nil {
+		conn.Close()
+	}
+	if got, want := <-userAgent, "Limrun/Go "+internal.PackageVersion; got != want {
+		t.Fatalf("User-Agent=%q, want %q", got, want)
 	}
 }
