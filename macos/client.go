@@ -554,6 +554,30 @@ func (c *Client) AddCACertificate(ctx context.Context, pem string) (*TrustedCACe
 	return trusted, withReason(err)
 }
 
+// AuthDialogResult is the prompt AcceptAuthDialog answered.
+type AuthDialogResult struct {
+	// App is the process that showed the prompt: SecurityAgent, coreautha, or
+	// the app whose sheet asked.
+	App string `json:"app"`
+	// Message is the prompt's text.
+	Message string `json:"message"`
+}
+
+// AcceptAuthDialog answers the password prompt in front of the guest: macOS
+// asking for an administrator's or the keychain's password, in its own window
+// or as a sheet such as System Settings shows. The instance types the guest
+// user's name and password, limrun, presses Return, and returns once the
+// prompt closes. Drive the guest up to the prompt first. It fails when no
+// prompt is on the screen, or when the prompt stays open because it refused
+// the password.
+func (c *Client) AcceptAuthDialog(ctx context.Context) (*AuthDialogResult, error) {
+	var out AuthDialogResult
+	if err := c.call(ctx, "acceptAuthDialog", map[string]any{}, &out, acceptAuthDialogTimeout); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // PersistOption persists a capture to Limrun's bucket after it stops; a nil
 // TTLSeconds keeps it for the server default, 72 hours.
 type PersistOption = session.PersistOption
@@ -877,6 +901,9 @@ const (
 	launchAppTimeout = 90 * time.Second
 	// installAppTimeout covers downloading the whole archive before the install.
 	installAppTimeout = 10 * time.Minute
+	// The instance waits up to 10 seconds for the prompt to close, after it has
+	// typed into it.
+	acceptAuthDialogTimeout = 60 * time.Second
 )
 
 // call sends a command on the signaling WebSocket and decodes its reply into out.
