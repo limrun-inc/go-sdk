@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.18.0](https://github.com/limrun-inc/go-sdk/compare/v0.17.0...v0.18.0) (2026-12-04)
+
+
+### Features
+
+* follow snapshot restores over the instance's status stream ([#72](https://github.com/limrun-inc/go-sdk/issues/72)) ([49407ef](https://github.com/limrun-inc/go-sdk/commit/49407efecbfe9d92ccd9e7266a2376a5615ca155))
+* **macos:** answer the guest's password prompt with AcceptAuthDialog ([#79](https://github.com/limrun-inc/go-sdk/issues/79)) ([2eba133](https://github.com/limrun-inc/go-sdk/commit/2eba1334fe8371fed4051df84e28e817c2fa7e3f))
+* **macos:** exclude paths from a disk snapshot save ([#74](https://github.com/limrun-inc/go-sdk/issues/74)) ([1c4f1ff](https://github.com/limrun-inc/go-sdk/commit/1c4f1ff4b96779dcd2c2f5c40e4b7fda71d25e3a))
+
+
+### Chores
+
+* remove leftover Stainless references ([#67](https://github.com/limrun-inc/go-sdk/issues/67)) ([778fcc3](https://github.com/limrun-inc/go-sdk/commit/778fcc3d006ef6a6316d0f90537e216303bb9c7e))
+
 ## [0.17.0](https://github.com/limrun-inc/go-sdk/compare/v0.16.0...v0.17.0) (2026-12-02)
 
 
