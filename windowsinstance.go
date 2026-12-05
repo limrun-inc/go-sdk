@@ -96,6 +96,9 @@ func (r *WindowsInstanceService) Get(ctx context.Context, id string, opts ...opt
 // Update labels or delegated permissions of a live Windows instance. It
 // requires the ETag from a live Get in params.IfMatch.
 func (r *WindowsInstanceService) Update(ctx context.Context, id string, params WindowsInstanceUpdateParams, opts ...option.RequestOption) error {
+	if id == "" {
+		return errors.New("missing required id parameter")
+	}
 	opts = slices.Concat(r.Options, opts, []option.RequestOption{option.WithHeader("If-Match", params.IfMatch), option.WithHeader("Accept", "*/*")})
 	return requestconfig.ExecuteNewRequest(ctx, http.MethodPatch, "v1/windows_instances/"+url.PathEscape(id), params, nil, opts...)
 }

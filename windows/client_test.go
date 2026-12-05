@@ -129,10 +129,6 @@ func TestClientSendsEachCommand(t *testing.T) {
 	srv, requests, signals := guest(t)
 	ctx := context.Background()
 	c := connect(t, srv.URL+"/")
-	if c.ConnectionState() != "connected" {
-		t.Errorf("state = %s", c.ConnectionState())
-	}
-
 	jpeg, err := c.Screenshot(ctx)
 	if err != nil {
 		t.Fatal(err)

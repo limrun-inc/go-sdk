@@ -318,7 +318,7 @@ func (c *Client) LaunchApp(ctx context.Context, app string, opts *LaunchAppOptio
 		}
 	}
 	var out LaunchAppResult
-	if err := c.call(ctx, "launchApp", params, &out, 0); err != nil {
+	if err := c.call(ctx, "launchApp", params, &out, launchAppTimeout); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -385,9 +385,14 @@ func (c *Client) AddCACertificate(ctx context.Context, pem string) (*TrustedCACe
 	return c.http.AddCACertificate(ctx, pem)
 }
 
-// installAppTimeout outlasts the instance's own 30-minute bound on the
-// download and the installer, so the instance's error arrives first.
-const installAppTimeout = 35 * time.Minute
+const (
+	// launchAppTimeout outlasts the instance's own 30-second bound on a launch,
+	// so the instance's error arrives first.
+	launchAppTimeout = 90 * time.Second
+	// installAppTimeout outlasts the instance's own 30-minute bound on the
+	// download and the installer, for the same reason.
+	installAppTimeout = 35 * time.Minute
+)
 
 // call sends a command on the signaling WebSocket and decodes its reply into out.
 func (c *Client) call(ctx context.Context, kind string, params, out any, timeout time.Duration) error {
