@@ -5,10 +5,8 @@ import (
 	"errors"
 	"net/url"
 	"regexp"
-	"slices"
 	"time"
 
-	"github.com/limrun-inc/go-sdk/internal/control"
 	"github.com/limrun-inc/go-sdk/internal/direct"
 	"github.com/limrun-inc/go-sdk/session"
 	"github.com/limrun-inc/go-sdk/tunnel"
@@ -39,62 +37,74 @@ func (c *Client) ClearCameraVideo(ctx context.Context) error {
 	return c.call(ctx, "cameraControl", map[string]any{"action": "reset"}, nil, 0)
 }
 
-// SendAsset installs an APK from a download URL. Older servers may correlate replies by URL.
-func (c *Client) SendAsset(ctx context.Context, url string, timeout ...time.Duration) error {
-	return c.sendAsset(ctx, "url", url, timeout...)
+// AppInstallationOptions configures InstallApp and InstallAppByName.
+type AppInstallationOptions struct {
+	// MD5 of the APK at the URL. The instance skips the download when it already installed an APK
+	// with this checksum and the package is still there. Named assets use their stored checksum.
+	MD5 string
+	// LaunchMode launches the app after installing it. Leave empty to not launch it.
+	LaunchMode LaunchAppMode
+	// Timeout defaults to 120 seconds.
+	Timeout time.Duration
+}
+
+// AppInstallationResult describes an installed app.
+type AppInstallationResult struct {
+	PackageName string
+}
+
+// InstallApp downloads an APK from a URL, installs it and returns its package name.
+func (c *Client) InstallApp(ctx context.Context, url string, opts *AppInstallationOptions) (*AppInstallationResult, error) {
+	if url == "" {
+		return nil, errors.New("url must not be empty")
+	}
+	params := map[string]any{"urls": []string{url}}
+	if opts != nil && opts.MD5 != "" {
+		params["md5List"] = []string{opts.MD5}
+	}
+	return c.installApp(ctx, params, opts)
 }
 
 // InstallAppByName installs an APK using the instance's delegated asset read permission.
 // It sends the exact asset name to the instance without calling Asset Storage.
-func (c *Client) InstallAppByName(ctx context.Context, assetName string, timeout ...time.Duration) error {
+func (c *Client) InstallAppByName(ctx context.Context, assetName string, opts *AppInstallationOptions) (*AppInstallationResult, error) {
 	if assetName == "" {
-		return errors.New("assetName must not be empty")
+		return nil, errors.New("assetName must not be empty")
 	}
-	return c.sendAsset(ctx, "assetName", assetName, timeout...)
+	if opts != nil && opts.MD5 != "" {
+		return nil, errors.New("MD5 applies to URLs only; a named asset uses its stored checksum")
+	}
+	return c.installApp(ctx, map[string]any{"assetName": assetName}, opts)
 }
 
-// SendAssetByName is a compatibility alias for InstallAppByName.
-//
-// Deprecated: Use InstallAppByName instead.
-func (c *Client) SendAssetByName(ctx context.Context, assetName string, timeout ...time.Duration) error {
-	return c.InstallAppByName(ctx, assetName, timeout...)
-}
-
-func (c *Client) sendAsset(ctx context.Context, field, value string, timeout ...time.Duration) error {
-	wait := 120 * time.Second
-	if len(timeout) > 0 {
-		wait = timeout[0]
-	}
-	ctx, cancel := context.WithTimeout(ctx, wait)
-	defer cancel()
-	p := &assetPending{id: control.ID(), done: make(chan error, 1)}
-	if field == "url" {
-		p.url = value
-	}
-	defer func() {
-		c.assetsMu.Lock()
-		defer c.assetsMu.Unlock()
-		for i, pending := range c.assets {
-			if pending == p {
-				c.assets = slices.Delete(c.assets, i, i+1)
-				break
-			}
+func (c *Client) installApp(ctx context.Context, params map[string]any, opts *AppInstallationOptions) (*AppInstallationResult, error) {
+	timeout := 120 * time.Second
+	if opts != nil {
+		if opts.LaunchMode != "" {
+			params["launchMode"] = opts.LaunchMode
 		}
-	}()
-	// Keep registration order equal to wire order for legacy URL-only replies.
-	c.assetsMu.Lock()
-	c.assets = append(c.assets, p)
-	err := c.transport.Send(map[string]any{"type": "asset", "id": p.id, field: value})
-	c.assetsMu.Unlock()
-	if err != nil {
-		return err
+		if opts.Timeout > 0 {
+			timeout = opts.Timeout
+		}
 	}
-	select {
-	case err := <-p.done:
-		return err
-	case <-ctx.Done():
-		return ctx.Err()
+	var r struct {
+		Result      string `json:"result"`
+		Message     string `json:"message"`
+		PackageName string `json:"packageName"`
 	}
+	if err := c.call(ctx, "appInstallation", params, &r, timeout); err != nil {
+		return nil, err
+	}
+	if r.Result != "success" {
+		if r.Message == "" {
+			return nil, errors.New("app installation failed")
+		}
+		return nil, errors.New(r.Message)
+	}
+	if r.PackageName == "" {
+		return nil, errors.New("the instance installed the app but did not report its package name")
+	}
+	return &AppInstallationResult{PackageName: r.PackageName}, nil
 }
 func (c *Client) StartADBTunnel() (*tunnel.ADB, error) {
 	if c.adbURL == "" {
