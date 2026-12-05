@@ -2211,6 +2211,8 @@ components:
             hardTimeout:
               type: string
               default: '0'
+            tunnel:
+              type: string
           required:
             - region
             - inactivityTimeout
@@ -2277,6 +2279,10 @@ components:
             hardTimeout:
               type: string
               default: '0'
+            tunnel:
+              type: string
+              pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
+              maxLength: 63
     MacOSInstance:
       type: object
       properties:
