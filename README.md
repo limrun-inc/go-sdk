@@ -1,3 +1,5 @@
+![Limrun Go SDK](https://raw.githubusercontent.com/limrun-inc/go-sdk/main/.github/cover.png)
+
 # Limrun Go API Library
 
 <!-- x-release-please-start-version -->
