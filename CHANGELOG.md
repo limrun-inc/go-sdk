@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.0](https://github.com/limrun-inc/go-sdk/compare/v0.18.0...v0.19.0) (2026-12-05)
+
+
+### Features
+
+* name a private tunnel on Gradle instances ([#77](https://github.com/limrun-inc/go-sdk/issues/77)) ([0944195](https://github.com/limrun-inc/go-sdk/commit/094419505c1f2210c7dabff27f98a54d1a9f45bf))
+
 ## [0.18.0](https://github.com/limrun-inc/go-sdk/compare/v0.17.0...v0.18.0) (2026-12-04)
 
 
