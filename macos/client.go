@@ -541,6 +541,12 @@ func (c *Client) Drag(ctx context.Context, from, to Point, opts *DragOptions) er
 	return c.call(ctx, "drag", params, nil, 0)
 }
 
+// OpenURL opens a URL with the app that claims its scheme, as a click on a link
+// would: web URLs open in the default browser, deep links in their app.
+func (c *Client) OpenURL(ctx context.Context, url string) error {
+	return c.call(ctx, "openUrl", map[string]string{"url": url}, nil, 0)
+}
+
 // TrustedCACertificate is a CA certificate the guest now trusts.
 type TrustedCACertificate = direct.TrustedCACertificate
 
