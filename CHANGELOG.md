@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.0](https://github.com/limrun-inc/go-sdk/compare/v0.19.0...v0.20.0) (2026-12-05)
+
+
+### Features
+
+* **macos:** grant and revoke guest privacy permissions with SetPermissions ([#80](https://github.com/limrun-inc/go-sdk/issues/80)) ([e53e95d](https://github.com/limrun-inc/go-sdk/commit/e53e95d9deb5feae13cb2517f5d62408a292f6ae))
+
 ## [0.19.0](https://github.com/limrun-inc/go-sdk/compare/v0.18.0...v0.19.0) (2026-12-05)
 
 
