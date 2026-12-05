@@ -578,6 +578,57 @@ func (c *Client) AcceptAuthDialog(ctx context.Context) (*AuthDialogResult, error
 	return &out, nil
 }
 
+// Permission is a privacy permission SetPermissions grants or revokes, as
+// listed under Privacy & Security in System Settings.
+type Permission string
+
+const (
+	PermissionAccessibility   Permission = "accessibility"
+	PermissionScreenRecording Permission = "screenRecording"
+	PermissionInputMonitoring Permission = "inputMonitoring"
+	PermissionPostEvents      Permission = "postEvents"
+	PermissionFullDiskAccess  Permission = "fullDiskAccess"
+	PermissionDeveloperTools  Permission = "developerTools"
+	PermissionRemoteDesktop   Permission = "remoteDesktop"
+)
+
+// PermissionChange is one permission SetPermissions sets for one app.
+type PermissionChange struct {
+	Permission Permission `json:"permission"`
+	// App is the app's bundle ID, its name, the path of its .app bundle, or the
+	// absolute path of an executable.
+	App string `json:"app"`
+	// Allowed grants the permission when true and revokes it when false.
+	Allowed bool `json:"allowed"`
+}
+
+// PermissionResult is a permission as SetPermissions left it.
+type PermissionResult struct {
+	Permission Permission `json:"permission"`
+	// App is the app as the change named it.
+	App string `json:"app"`
+	// Client is the bundle ID or executable path macOS records the permission
+	// for.
+	Client  string `json:"client"`
+	Allowed bool   `json:"allowed"`
+}
+
+// SetPermissions grants or revokes privacy permissions in the guest as System
+// Settings would, so an app can drive the screen or read protected files
+// without anyone clicking through Privacy & Security. It takes 1 to 64 changes
+// and applies them together in one pass, then returns their results in the
+// order of changes. Camera, microphone and other permissions macOS keeps per
+// user are not covered.
+func (c *Client) SetPermissions(ctx context.Context, changes []PermissionChange) ([]PermissionResult, error) {
+	var out struct {
+		Permissions []PermissionResult `json:"permissions"`
+	}
+	if err := c.call(ctx, "setPermissions", map[string]any{"permissions": changes}, &out, setPermissionsTimeout); err != nil {
+		return nil, err
+	}
+	return out.Permissions, nil
+}
+
 // PersistOption persists a capture to Limrun's bucket after it stops; a nil
 // TTLSeconds keeps it for the server default, 72 hours.
 type PersistOption = session.PersistOption
@@ -904,6 +955,8 @@ const (
 	// The instance waits up to 10 seconds for the prompt to close, after it has
 	// typed into it.
 	acceptAuthDialogTimeout = 60 * time.Second
+	// The instance applies all of SetPermissions' changes in one pass.
+	setPermissionsTimeout = 60 * time.Second
 )
 
 // call sends a command on the signaling WebSocket and decodes its reply into out.

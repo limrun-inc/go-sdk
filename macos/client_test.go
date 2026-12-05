@@ -147,6 +147,17 @@ func replies(msg map[string]any) []map[string]any {
 		result["bundleId"], result["pid"], result["launched"] = "com.example.app", 42, true
 	case "acceptAuthDialog":
 		result["app"], result["message"] = "SecurityAgent", "Allow administrator access for a script started by bash?"
+	case "setPermissions":
+		var out []any
+		for _, p := range msg["permissions"].([]any) {
+			p := p.(map[string]any)
+			if p["app"] == "Missing" {
+				result["error"] = "no app named Missing"
+				return []map[string]any{result}
+			}
+			out = append(out, map[string]any{"permission": p["permission"], "app": p["app"], "client": "com.example.App", "allowed": p["allowed"]})
+		}
+		result["permissions"] = out
 	case "appLogTail":
 		result["bundleId"], result["logs"] = msg["bundleId"], "one\ntwo"
 	case "appInstallation":
@@ -304,6 +315,37 @@ func TestErrorsCarryTheInstanceMessage(t *testing.T) {
 	err := connect(t, srv.URL).TypeText(context.Background(), "fail")
 	if err == nil || err.Error() != "no session" {
 		t.Errorf("err = %v, want no session", err)
+	}
+}
+
+func TestSetPermissions(t *testing.T) {
+	ctx := context.Background()
+	srv, _, signals := guest(t)
+	mac := connect(t, srv.URL)
+	got, err := mac.SetPermissions(ctx, []macos.PermissionChange{
+		{Permission: macos.PermissionAccessibility, App: "com.example.App", Allowed: true},
+		{Permission: macos.PermissionScreenRecording, App: "Example", Allowed: false},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []macos.PermissionResult{
+		{Permission: macos.PermissionAccessibility, App: "com.example.App", Client: "com.example.App", Allowed: true},
+		{Permission: macos.PermissionScreenRecording, App: "Example", Client: "com.example.App", Allowed: false},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("SetPermissions = %+v, want %+v", got, want)
+	}
+	_, err = mac.SetPermissions(ctx, []macos.PermissionChange{{Permission: macos.PermissionFullDiskAccess, App: "Missing", Allowed: true}})
+	if err == nil || err.Error() != "no app named Missing" {
+		t.Errorf("err = %v, want no app named Missing", err)
+	}
+	wantSignals := []string{
+		`{"permissions":[{"allowed":true,"app":"com.example.App","permission":"accessibility"},{"allowed":false,"app":"Example","permission":"screenRecording"}],"type":"setPermissions"}`,
+		`{"permissions":[{"allowed":true,"app":"Missing","permission":"fullDiskAccess"}],"type":"setPermissions"}`,
+	}
+	if got := signals(); !reflect.DeepEqual(got, wantSignals) {
+		t.Errorf("signals =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(wantSignals, "\n"))
 	}
 }
 
