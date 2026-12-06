@@ -40,6 +40,15 @@ func NewMacosInstanceService(opts ...option.RequestOption) (r MacosInstanceServi
 
 // Create a macOS instance
 func (r *MacosInstanceService) New(ctx context.Context, params MacosInstanceNewParams, opts ...option.RequestOption) (res *MacosInstance, err error) {
+	if params.Spec.Egress != nil && params.Spec.Egress.Headers != nil {
+		return r.newWithEgressHeaders(ctx, params, opts...)
+	}
+	// The API takes no Egress; without it, an empty spec stays out of the request.
+	params.Spec.Egress = nil
+	return r.post(ctx, params, opts...)
+}
+
+func (r *MacosInstanceService) post(ctx context.Context, params MacosInstanceNewParams, opts ...option.RequestOption) (res *MacosInstance, err error) {
 	opts = slices.Concat(r.Options, opts)
 	path := "v1/macos_instances"
 	err = requestconfig.ExecuteNewRequest(ctx, http.MethodPost, path, params, &res, opts...)
@@ -322,6 +331,10 @@ func (r *MacosInstanceNewParamsMetadata) UnmarshalJSON(data []byte) error {
 type MacosInstanceNewParamsSpec struct {
 	// Inline instance role. Omit for the organization's compatibility default.
 	Role MacosInstanceNewParamsSpecRole `json:"role,omitzero"`
+	// Egress holds the instance's own outbound traffic settings. The API takes
+	// no such field: New leaves it out of the request and applies it to the
+	// ready instance, as described in macosinstance_egress.go.
+	Egress *MacosEgress `json:"-"`
 
 	// Maximum runtime regardless of activity. Omit to use the organization default
 	// for this platform. Set to "0" to disable the hard timeout.
@@ -330,6 +343,17 @@ type MacosInstanceNewParamsSpec struct {
 	// serves this instance. Creation fails while no connector (`lim tunnel run`)
 	// holds it, and the instance becomes ready only after the tunnel attaches.
 	Tunnel param.Opt[string] `json:"tunnel,omitzero"`
+	// HTTP headers the instance adds, next to `Limrun-Instance-Id`, to every
+	// inspected request it sends through a tunnel, so a service behind one shared
+	// tunnel can tell instances apart. The network capture shows them, so do not put
+	// secrets here: use TunnelHeadersFromSecret for those.
+	TunnelHeaders map[string]string `json:"tunnelHeaders,omitzero"`
+	// Headers every inspected tunnel request carries, read from the organization's
+	// secrets instead of given as values: header names mapped to secret TIDs or
+	// `name/<exact-name>`. The instance reads each secret with its own role's
+	// permissions when it starts and keeps the value in memory; Limrun APIs never
+	// receive it. Together with TunnelHeaders, at most 16.
+	TunnelHeadersFromSecret map[string]string `json:"tunnelHeadersFromSecret,omitzero"`
 	// After how many minutes of inactivity should the instance be terminated. The
 	// timer starts once the instance becomes ready. Example values 1m, 10m, 3h.
 	// Omitting this value or passing a non-positive duration uses the organization's

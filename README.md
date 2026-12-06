@@ -209,6 +209,50 @@ the key, such as `[]string{"~/**/node_modules", "~/MyApp/.env"}`. Each path,
 absolute or relative to the guest user's home, leaves out what it names and
 everything under it.
 
+### Add headers to a macOS guest's requests
+
+A macOS instance can add headers to its own requests to the domains you name,
+next to `Limrun-Instance-Id`, with no tunnel. Give them in `Spec.Egress.Headers`:
+the API takes no such field, so `New` leaves it out of the request, waits for
+the instance to be ready even when `Wait` is false, sends the set to the
+instance, and returns only once it is applied. Header values stay in the
+instance's memory; a secret is read with the instance's role:
+
+```go
+mac, err := client.MacosInstances.New(ctx, limrun.MacosInstanceNewParams{
+	Spec: limrun.MacosInstanceNewParamsSpec{
+		Role: limrun.MacosInstanceNewParamsSpecRole{Permissions: []string{"secret:name/api-key:read"}},
+		Egress: &limrun.MacosEgress{Headers: &limrun.MacosEgressHeaders{
+			Domains:    []string{"api.example.com", "*.example.net"},
+			Values:     map[string]string{"X-Run-Id": "run-4812"},
+			FromSecret: map[string]string{"Authorization": "name/api-key"},
+		}},
+	},
+})
+```
+
+A 502, another 5xx or a network error is retried. If the instance refuses the
+set, cannot read a secret, or the retries run out, `New` deletes the instance,
+unless `ReuseIfExists` is set, and returns a `*limrun.MacosEgressHeadersError`.
+The instance is labeled `egress-headers=<digest>` of the domains, header names
+and secrets, so `ReuseIfExists` returns only an instance with the same egress
+settings.
+
+To change the set on a running instance, send the whole set again. Each call
+replaces it:
+
+```go
+guest, err := client.MacosInstances.CreateClient(*mac)
+if err != nil {
+	panic(err)
+}
+_, err = guest.SetEgressHeaders(ctx, macos.EgressHeaders{
+	Domains:    []string{"api.example.com"},
+	Values:     map[string]string{"X-Run-Id": "run-4813"},
+	FromSecret: map[string]string{"Authorization": "name/api-key"},
+})
+```
+
 ### Request fields
 
 The limrun library uses the [`omitzero`](https://tip.golang.org/doc/go1.24#encodingjsonpkgencodingjson)

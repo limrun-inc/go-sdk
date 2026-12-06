@@ -180,3 +180,24 @@ func (c Client) AddCACertificate(ctx context.Context, pem string) (*TrustedCACer
 	err = json.NewDecoder(res.Body).Decode(&result)
 	return &result, err
 }
+
+// WithReason replaces an HTTPError's body with the reason in it: limulator and
+// limacvm answer JSON with message, or reason for their framework's own errors.
+func WithReason(err error) error {
+	var he *HTTPError
+	if !errors.As(err, &he) {
+		return err
+	}
+	var body struct {
+		Message string `json:"message"`
+		Reason  string `json:"reason"`
+	}
+	if json.Unmarshal([]byte(he.Body), &body) == nil {
+		if body.Message != "" {
+			he.Body = body.Message
+		} else if body.Reason != "" {
+			he.Body = body.Reason
+		}
+	}
+	return err
+}
