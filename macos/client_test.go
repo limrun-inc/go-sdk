@@ -13,7 +13,9 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/gorilla/websocket"
 	limrun "github.com/limrun-inc/go-sdk"
@@ -174,6 +176,33 @@ func replies(msg map[string]any) []map[string]any {
 			out = append(out, map[string]any{"permission": p["permission"], "app": p["app"], "client": "com.example.App", "allowed": p["allowed"]})
 		}
 		result["permissions"] = out
+	case "elementTree":
+		result["json"] = elementTreeJSON
+		if msg["waitForIdleTimeoutMs"] != nil {
+			result["idle"] = true
+		}
+	case "focusedElement":
+		result["json"] = nil
+		if !noFocus.Load() {
+			result["json"] = `{"type":"TextField","role":"AXTextField","role_description":"text field","AXValue":"hi","enabled":true,"focused":true,"pid":7,"actions":[],"frame":{"x":1,"y":2,"width":3,"height":4},"AXFrame":"{{1, 2}, {3, 4}}"}`
+		}
+	case "tapElement":
+		if sel := msg["selector"].(map[string]any); sel["label"] == "Twice" {
+			result["error"], result["code"] = "2 elements match AXLabel=\"Twice\"", "ambiguous_selector"
+			break
+		}
+		result["elementLabel"], result["elementType"], result["method"] = "Save", "Button", "click"
+		if msg["activate"] != nil {
+			result["method"] = msg["activate"]
+		}
+	case "incrementElement", "decrementElement":
+		result["elementLabel"] = "Volume"
+	case "setElementValue":
+		if msg["selector"] == nil {
+			result["error"], result["code"] = "nothing has keyboard focus", "no_focused_element"
+			break
+		}
+		result["elementLabel"] = "Name"
 	case "appLogTail":
 		result["bundleId"], result["logs"] = msg["bundleId"], "one\ntwo"
 	case "appInstallation":
@@ -792,5 +821,116 @@ func TestSetEgressHeaders(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("bodies = %v, want %v", got, want)
+	}
+}
+
+// elementTreeJSON is a trimmed elementTree reply from a guest showing Finder,
+// with a number and a bool AXValue added.
+const elementTreeJSON = `[{"actions":[],"AXFrame":"{{0.0, 1116.0}, {0.0, 0.0}}","AXLabel":"Finder","children":[` +
+	`{"actions":["AXPress"],"AXFrame":"{{449.0, 227.0}, {81.0, 20.0}}","AXLabel":"Recents","AXValue":"Recents","AXUniqueId":"recents","enabled":true,"focused":true,"frame":{"height":20,"width":81,"x":449,"y":227},"pid":353,"role":"AXStaticText","role_description":"text","type":"StaticText"},` +
+	`{"actions":["AXIncrement","AXDecrement"],"AXFrame":"{{10.0, 20.0}, {100.0, 20.0}}","AXValue":24,"enabled":true,"frame":{"height":20,"width":100,"x":10,"y":20},"pid":353,"role":"AXSlider","role_description":"slider","type":"Slider"},` +
+	`{"actions":["AXPress"],"AXFrame":"{{10.0, 50.0}, {20.0, 20.0}}","AXValue":true,"enabled":true,"frame":{"height":20,"width":20,"x":10,"y":50},"pid":353,"role":"AXCheckBox","role_description":"checkbox","subrole":"AXSwitch","type":"CheckBox"}` +
+	`],"enabled":true,"frame":{"height":0,"width":0,"x":0,"y":1116},"has_offscreen_children":true,"pid":353,"role":"AXApplication","role_description":"application","type":"Application"}]`
+
+// noFocus makes the fake guest report that nothing has keyboard focus.
+var noFocus atomic.Bool
+
+func TestElementTreeAndElementCommands(t *testing.T) {
+	ctx := context.Background()
+	srv, _, signals := guest(t)
+	mac := connect(t, srv.URL)
+
+	raw, err := mac.ElementTree(ctx, nil)
+	if err != nil || raw != elementTreeJSON {
+		t.Fatalf("ElementTree = %q, %v", raw, err)
+	}
+	tree, err := mac.ElementTreeNodes(ctx, &macos.AccessibilityPoint{X: 450, Y: 230})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tree) != 1 || tree[0].Type != "Application" || !tree[0].HasOffscreenChildren || len(tree[0].Children) != 3 {
+		t.Fatalf("ElementTreeNodes = %+v", tree)
+	}
+	text, slider, check := tree[0].Children[0], tree[0].Children[1], tree[0].Children[2]
+	if text.AXValue != "Recents" || *text.AXUniqueID != "recents" || !text.Focused || text.Frame != (macos.ElementTreeFrame{X: 449, Y: 227, Width: 81, Height: 20}) {
+		t.Errorf("static text = %+v", text)
+	}
+	if slider.AXValue != float64(24) || check.AXValue != true || *check.Subrole != "AXSwitch" || slider.Subrole != nil {
+		t.Errorf("AXValue = %#v, %#v; subroles %v, %v", slider.AXValue, check.AXValue, slider.Subrole, check.Subrole)
+	}
+	// The nodes encode back to the server's JSON.
+	var want, got any
+	again, _ := json.Marshal(tree)
+	_ = json.Unmarshal([]byte(elementTreeJSON), &want)
+	_ = json.Unmarshal(again, &got)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("round trip =\n%s\nwant\n%s", again, elementTreeJSON)
+	}
+
+	read, err := mac.ReadElementTree(ctx, nil, macos.ElementTreeOptions{VisibleOnly: true, WaitForIdleTimeout: 2 * time.Second})
+	if err != nil || read.Idle == nil || !*read.Idle || len(read.Tree) != 1 {
+		t.Fatalf("ReadElementTree = %+v, %v", read, err)
+	}
+	if read, _ := mac.ReadElementTree(ctx, nil); read.Idle != nil {
+		t.Errorf("Idle = %v without an idle wait", *read.Idle)
+	}
+
+	focused, err := mac.FocusedElement(ctx)
+	if err != nil || focused.Element == nil || focused.Element.Type != "TextField" || focused.Element.AXValue != "hi" {
+		t.Fatalf("FocusedElement = %+v, %v", focused, err)
+	}
+	noFocus.Store(true)
+	defer noFocus.Store(false)
+	if focused, err := mac.FocusedElement(ctx); err != nil || focused.Element != nil {
+		t.Errorf("FocusedElement with nothing focused = %+v, %v", focused, err)
+	}
+
+	tapped, err := mac.TapElement(ctx, macos.AccessibilitySelector{AccessibilityID: "save"})
+	if err != nil || *tapped != (macos.TapElementResult{Method: "click", ElementLabel: "Save", ElementType: "Button"}) {
+		t.Errorf("TapElement = %+v, %v", tapped, err)
+	}
+	tapped, err = mac.TapElement(ctx, macos.AccessibilitySelector{ElementType: "button", TitleContains: "sav"}, macos.TapElementOptions{Activate: "ax"})
+	if err != nil || tapped.Method != "ax" {
+		t.Errorf("TapElement ax = %+v, %v", tapped, err)
+	}
+	_, err = mac.TapElement(ctx, macos.AccessibilitySelector{Label: "Twice"})
+	var rejected *macos.CommandError
+	if !errors.As(err, &rejected) || rejected.Code != "ambiguous_selector" || err.Error() != `2 elements match AXLabel="Twice"` {
+		t.Errorf("ambiguous TapElement err = %#v", err)
+	}
+	up, err := mac.IncrementElement(ctx, macos.AccessibilitySelector{ElementType: "Slider"})
+	if err != nil || up.ElementLabel != "Volume" {
+		t.Errorf("IncrementElement = %+v, %v", up, err)
+	}
+	down, err := mac.DecrementElement(ctx, macos.AccessibilitySelector{LabelContains: "vol", Value: "24"})
+	if err != nil || down.ElementLabel != "Volume" {
+		t.Errorf("DecrementElement = %+v, %v", down, err)
+	}
+	set, err := mac.SetElementValue(ctx, "Ada", macos.AccessibilitySelector{AccessibilityID: "name", Title: "Name"})
+	if err != nil || set.ElementLabel != "Name" {
+		t.Errorf("SetElementValue = %+v, %v", set, err)
+	}
+	_, err = mac.SetElementValue(ctx, "Ada")
+	if !errors.As(err, &rejected) || rejected.Code != "no_focused_element" {
+		t.Errorf("SetElementValue on the focused element err = %#v", err)
+	}
+
+	wantSignals := []string{
+		`{"type":"elementTree"}`,
+		`{"point":{"x":450,"y":230},"type":"elementTree"}`,
+		`{"type":"elementTree","visibleOnly":true,"waitForIdleTimeoutMs":2000}`,
+		`{"type":"elementTree"}`,
+		`{"type":"focusedElement"}`,
+		`{"type":"focusedElement"}`,
+		`{"selector":{"accessibilityId":"save"},"type":"tapElement"}`,
+		`{"activate":"ax","selector":{"elementType":"button","titleContains":"sav"},"type":"tapElement"}`,
+		`{"selector":{"label":"Twice"},"type":"tapElement"}`,
+		`{"selector":{"elementType":"Slider"},"type":"incrementElement"}`,
+		`{"selector":{"labelContains":"vol","value":"24"},"type":"decrementElement"}`,
+		`{"selector":{"accessibilityId":"name","title":"Name"},"text":"Ada","type":"setElementValue"}`,
+		`{"text":"Ada","type":"setElementValue"}`,
+	}
+	if got := signals(); !reflect.DeepEqual(got, wantSignals) {
+		t.Errorf("signals =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(wantSignals, "\n"))
 	}
 }

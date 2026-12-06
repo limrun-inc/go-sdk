@@ -30,6 +30,7 @@ import (
 	"github.com/limrun-inc/go-sdk/internal/egress"
 	"github.com/limrun-inc/go-sdk/session"
 	"github.com/limrun-inc/go-sdk/tunnel"
+	"github.com/limrun-inc/go-sdk/websocket/ios"
 )
 
 // RunOptions sets the working directory, environment and timeout of Run.
@@ -669,6 +670,248 @@ func (c *Client) SetPermissions(ctx context.Context, changes []PermissionChange)
 	return out.Permissions, nil
 }
 
+// AccessibilitySelector picks one element of the element tree, as on iOS. All
+// non-empty fields must match, and exactly one element may match, else the
+// command fails with the ambiguous_selector code. ElementType matches the
+// node's Type, such as Button; it, LabelContains and TitleContains compare
+// case-insensitively.
+type AccessibilitySelector = ios.AccessibilitySelector
+
+// AccessibilityPoint is a position on the screen, in pixels of Screenshot.
+type AccessibilityPoint = ios.AccessibilityPoint
+
+// ElementTreeFrame is an element's bounding box in pixels of Screenshot, from
+// the top-left corner. Its center is a valid Tap point.
+type ElementTreeFrame = ios.ElementTreeFrame
+
+// TapElementResult is the element TapElement activated; Method is "click" or
+// "ax".
+type TapElementResult = ios.TapElementResult
+
+// ElementResult is the element a command acted on.
+type ElementResult = ios.ElementResult
+
+// CommandError is a command the instance rejected, the same type as on iOS.
+// Match it with errors.As. The element commands set Code to element_not_found,
+// ambiguous_selector, no_focused_element, no_usable_frame, invalid_request,
+// unavailable or action_failed; Written stays empty on macOS.
+type CommandError = ios.CommandError
+
+// ElementTreeNode is one element of the guest's accessibility hierarchy.
+type ElementTreeNode struct {
+	// Type is Role without its AX prefix, such as Button.
+	Type            string  `json:"type"`
+	Role            string  `json:"role"`
+	Subrole         *string `json:"subrole,omitempty"`
+	RoleDescription string  `json:"role_description"`
+	// AXLabel is the description, else the title, else a static text's value,
+	// else a field's placeholder.
+	AXLabel *string `json:"AXLabel,omitempty"`
+	Title   *string `json:"title,omitempty"`
+	// AXValue is a string, a float64 or a bool; nil when the element has none.
+	AXValue any `json:"AXValue,omitempty"`
+	// AXUniqueID is the element's accessibilityIdentifier.
+	AXUniqueID *string `json:"AXUniqueId,omitempty"`
+	Help       *string `json:"help,omitempty"`
+	Enabled    bool    `json:"enabled"`
+	Focused    bool    `json:"focused,omitempty"`
+	Selected   bool    `json:"selected,omitempty"`
+	PID        int     `json:"pid"`
+	// Actions are the element's Accessibility actions, such as AXPress; custom
+	// ones by name.
+	Actions  []string          `json:"actions"`
+	Frame    ElementTreeFrame  `json:"frame"`
+	AXFrame  string            `json:"AXFrame"`
+	Children []ElementTreeNode `json:"children,omitempty"`
+	// HasOffscreenChildren says VisibleOnly left out some of the children.
+	HasOffscreenChildren bool `json:"has_offscreen_children,omitempty"`
+	// Truncated says the server cut this element's children at its 4000
+	// element limit.
+	Truncated bool `json:"truncated,omitempty"`
+}
+
+// ElementTreeOptions configures ElementTree, ElementTreeNodes and ReadElementTree.
+type ElementTreeOptions struct {
+	// VisibleOnly skips children whose nonempty frames lie outside the
+	// display. Full-tree reads only.
+	VisibleOnly bool
+	// WaitForIdleTimeout waits up to this long, at most 30 seconds, for the
+	// screen to settle before answering: until two reads in a row match and the
+	// screen stops animating. ElementTreeRead.Idle says whether it settled.
+	WaitForIdleTimeout time.Duration
+}
+
+// ElementTreeRead is an element tree and whether the screen settled.
+type ElementTreeRead struct {
+	Tree []ElementTreeNode
+	// Idle says whether the screen settled in time; nil unless
+	// WaitForIdleTimeout was set.
+	Idle *bool
+}
+
+// FocusedElement is where typed text would go.
+type FocusedElement struct {
+	// Element is the element with keyboard focus, without its children, or nil
+	// when none has it.
+	Element *ElementTreeNode
+}
+
+// TapElementOptions configures TapElement.
+type TapElementOptions struct {
+	// Activate is "click", the default, to scroll the element into view when
+	// possible and click its center with the mouse, or "ax" to press it through
+	// Accessibility (AXPress) without moving the mouse.
+	Activate string
+	// Timeout defaults to 90 seconds; scrolling an element into view on a busy
+	// screen can take a while.
+	Timeout time.Duration
+}
+
+func elementTreeParams(point *AccessibilityPoint, opts []ElementTreeOptions) (map[string]any, time.Duration) {
+	params := map[string]any{}
+	if point != nil {
+		params["point"] = point
+	}
+	var o ElementTreeOptions
+	if len(opts) > 0 {
+		o = opts[0]
+	}
+	if o.VisibleOnly {
+		params["visibleOnly"] = true
+	}
+	if o.WaitForIdleTimeout > 0 {
+		params["waitForIdleTimeoutMs"] = o.WaitForIdleTimeout.Milliseconds()
+	}
+	// The idle wait runs on the server before it answers, so the request waits for it too.
+	return params, elementTreeTimeout + o.WaitForIdleTimeout
+}
+
+// ElementTree returns the accessibility hierarchy of the frontmost app as the
+// server's JSON text: an array of root elements, with any system prompt in
+// front of the app first. Pass a non-nil point to get the element there, with
+// its children.
+func (c *Client) ElementTree(ctx context.Context, point *AccessibilityPoint, opts ...ElementTreeOptions) (string, error) {
+	read, err := c.readElementTree(ctx, point, opts)
+	if err != nil {
+		return "", err
+	}
+	return read.JSON, nil
+}
+
+// ElementTreeNodes returns the parsed accessibility hierarchy; see ElementTree.
+func (c *Client) ElementTreeNodes(ctx context.Context, point *AccessibilityPoint, opts ...ElementTreeOptions) ([]ElementTreeNode, error) {
+	read, err := c.ReadElementTree(ctx, point, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return read.Tree, nil
+}
+
+// ReadElementTree returns the parsed accessibility hierarchy and whether the
+// screen settled; see ElementTree.
+func (c *Client) ReadElementTree(ctx context.Context, point *AccessibilityPoint, opts ...ElementTreeOptions) (*ElementTreeRead, error) {
+	raw, err := c.readElementTree(ctx, point, opts)
+	if err != nil {
+		return nil, err
+	}
+	read := &ElementTreeRead{Idle: raw.Idle}
+	if raw.JSON != "" {
+		if err := json.Unmarshal([]byte(raw.JSON), &read.Tree); err != nil {
+			return nil, fmt.Errorf("parse element tree: %w", err)
+		}
+	}
+	return read, nil
+}
+
+type elementTreeReply struct {
+	JSON string `json:"json"`
+	Idle *bool  `json:"idle"`
+}
+
+func (c *Client) readElementTree(ctx context.Context, point *AccessibilityPoint, opts []ElementTreeOptions) (*elementTreeReply, error) {
+	params, timeout := elementTreeParams(point, opts)
+	var out elementTreeReply
+	if err := c.call(ctx, "elementTree", params, &out, timeout); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// FocusedElement returns the element with keyboard focus.
+func (c *Client) FocusedElement(ctx context.Context) (*FocusedElement, error) {
+	var out struct {
+		JSON *string `json:"json"`
+	}
+	if err := c.call(ctx, "focusedElement", map[string]any{}, &out, 0); err != nil {
+		return nil, err
+	}
+	focus := &FocusedElement{}
+	if out.JSON != nil {
+		if err := json.Unmarshal([]byte(*out.JSON), &focus.Element); err != nil {
+			return nil, fmt.Errorf("parse focused element: %w", err)
+		}
+	}
+	return focus, nil
+}
+
+// TapElement activates the element the selector matches: by default with a
+// click at its center, after scrolling it into view.
+func (c *Client) TapElement(ctx context.Context, selector AccessibilitySelector, opts ...TapElementOptions) (*TapElementResult, error) {
+	var o TapElementOptions
+	if len(opts) > 0 {
+		o = opts[0]
+	}
+	timeout := o.Timeout
+	if timeout == 0 {
+		timeout = tapElementTimeout
+	}
+	params := map[string]any{"selector": selector}
+	if o.Activate != "" {
+		params["activate"] = o.Activate
+	}
+	var out struct {
+		Method       string `json:"method"`
+		ElementLabel string `json:"elementLabel"`
+		ElementType  string `json:"elementType"`
+	}
+	if err := c.call(ctx, "tapElement", params, &out, timeout); err != nil {
+		return nil, err
+	}
+	return &TapElementResult{Method: out.Method, ElementLabel: out.ElementLabel, ElementType: out.ElementType}, nil
+}
+
+// IncrementElement increments a slider or stepper through Accessibility
+// (AXIncrement).
+func (c *Client) IncrementElement(ctx context.Context, selector AccessibilitySelector) (*ElementResult, error) {
+	return c.elementCommand(ctx, "incrementElement", map[string]any{"selector": selector})
+}
+
+// DecrementElement decrements a slider or stepper through Accessibility
+// (AXDecrement).
+func (c *Client) DecrementElement(ctx context.Context, selector AccessibilitySelector) (*ElementResult, error) {
+	return c.elementCommand(ctx, "decrementElement", map[string]any{"selector": selector})
+}
+
+// SetElementValue sets an element's AXValue directly, without key events.
+// Without a selector it targets the focused element.
+func (c *Client) SetElementValue(ctx context.Context, text string, selectors ...AccessibilitySelector) (*ElementResult, error) {
+	params := map[string]any{"text": text}
+	if len(selectors) > 0 {
+		params["selector"] = selectors[0]
+	}
+	return c.elementCommand(ctx, "setElementValue", params)
+}
+
+func (c *Client) elementCommand(ctx context.Context, kind string, params map[string]any) (*ElementResult, error) {
+	var out struct {
+		ElementLabel string `json:"elementLabel"`
+	}
+	if err := c.call(ctx, kind, params, &out, 0); err != nil {
+		return nil, err
+	}
+	return &ElementResult{ElementLabel: out.ElementLabel}, nil
+}
+
 // PersistOption persists a capture to Limrun's bucket after it stops; a nil
 // TTLSeconds keeps it for the server default, 72 hours.
 type PersistOption = session.PersistOption
@@ -997,12 +1240,20 @@ const (
 	acceptAuthDialogTimeout = 60 * time.Second
 	// The instance applies all of SetPermissions' changes in one pass.
 	setPermissionsTimeout = 60 * time.Second
+	// elementTreeTimeout is before any idle wait, as on iOS.
+	elementTreeTimeout = 30 * time.Second
+	// The server scrolls the element into view first, as on iOS.
+	tapElementTimeout = 90 * time.Second
 )
 
 // call sends a command on the signaling WebSocket and decodes its reply into out.
 func (c *Client) call(ctx context.Context, kind string, params, out any, timeout time.Duration) error {
 	data, err := c.signal.Call(ctx, kind, params, timeout)
 	if err != nil {
+		var rejected *control.CommandError
+		if errors.As(err, &rejected) {
+			return &CommandError{Message: rejected.Message, Code: rejected.Code, Written: rejected.Written}
+		}
 		return err
 	}
 	if out != nil {
