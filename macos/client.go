@@ -1016,14 +1016,10 @@ type MenuSelection struct {
 	Shortcut string `json:"shortcut,omitempty"`
 }
 
-// AXWaitForElementOptions configures AXWaitForElement.
-type AXWaitForElementOptions struct {
-	// Gone waits until no element matches instead of until one does.
-	Gone bool
-	// Timeout is how long to wait, at most 60 seconds. It defaults to 10
-	// seconds.
-	Timeout time.Duration
-}
+// AXWaitForElementOptions configures AXWaitForElement: Gone waits until no
+// element matches instead of until one does, and Timeout, at most 60 seconds,
+// defaults to 10 seconds. It is the iOS client's type.
+type AXWaitForElementOptions = ios.AXWaitForElementOptions
 
 // The AX methods act on the element the selector matches through
 // Accessibility, without moving the mouse, and return that element without
@@ -1199,7 +1195,7 @@ func (c *Client) AXWaitForElement(ctx context.Context, selector AccessibilitySel
 		o = opts[0]
 	}
 	if o.Timeout == 0 {
-		o.Timeout = waitForElementTimeout
+		o.Timeout = ios.AXWaitForElementDefaultTimeout
 	}
 	params := map[string]any{"timeoutMs": o.Timeout.Milliseconds()}
 	if o.Gone {
@@ -1591,8 +1587,6 @@ const (
 	elementTreeTimeout = 30 * time.Second
 	// The server scrolls the element into view first, as on iOS.
 	tapElementTimeout = 90 * time.Second
-	// waitForElementTimeout is how long AXWaitForElement waits by default.
-	waitForElementTimeout = 10 * time.Second
 )
 
 // call sends a command on the signaling WebSocket and decodes its reply into out.
