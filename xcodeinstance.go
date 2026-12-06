@@ -119,7 +119,10 @@ type XcodeInstanceMetadata struct {
 	OrganizationID string            `json:"organizationId" api:"required"`
 	DisplayName    string            `json:"displayName"`
 	Labels         map[string]string `json:"labels"`
-	TerminatedAt   time.Time         `json:"terminatedAt" format:"date-time"`
+	// Immutable name that works like a folder path. Absent for an instance created
+	// before names existed.
+	Name         string    `json:"name"`
+	TerminatedAt time.Time `json:"terminatedAt" format:"date-time"`
 	// Billing cutoff for a deletion requested while the region is unavailable.
 	// Absent for normal regional deletions.
 	TerminatingAt time.Time `json:"terminatingAt" format:"date-time"`
@@ -130,6 +133,7 @@ type XcodeInstanceMetadata struct {
 		OrganizationID respjson.Field
 		DisplayName    respjson.Field
 		Labels         respjson.Field
+		Name           respjson.Field
 		TerminatedAt   respjson.Field
 		TerminatingAt  respjson.Field
 		ExtraFields    map[string]respjson.Field
@@ -235,7 +239,13 @@ func (r XcodeInstanceNewParams) URLQuery() (v url.Values, err error) {
 
 type XcodeInstanceNewParamsMetadata struct {
 	DisplayName param.Opt[string] `json:"displayName,omitzero"`
-	Labels      map[string]string `json:"labels,omitzero"`
+	// Immutable name that works like a folder path, for example u/u123/preview. A
+	// permission can target the name or a folder it lies in. Without one, the
+	// instance is named after its ID inside the caller's default folder: the
+	// person's home folder for a session or a personal API key, shared for an
+	// organization API key.
+	Name   param.Opt[string] `json:"name,omitzero"`
+	Labels map[string]string `json:"labels,omitzero"`
 	paramObj
 }
 
