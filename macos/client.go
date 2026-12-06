@@ -27,6 +27,7 @@ import (
 	"github.com/limrun-inc/go-sdk/internal/control"
 	"github.com/limrun-inc/go-sdk/internal/daemonsnapshot"
 	"github.com/limrun-inc/go-sdk/internal/direct"
+	"github.com/limrun-inc/go-sdk/internal/egress"
 	"github.com/limrun-inc/go-sdk/session"
 	"github.com/limrun-inc/go-sdk/tunnel"
 )
@@ -186,6 +187,45 @@ func (c *Client) EnableSSH(ctx context.Context, publicKey string) (*SSHAccess, e
 		return nil, err
 	}
 	return &access, nil
+}
+
+// EgressHeaders are the domains whose requests from a macOS instance carry
+// headers, next to Limrun-Instance-Id, with no tunnel, and those headers. Give
+// them in the create spec's Egress.Headers, or to SetEgressHeaders on a
+// running instance.
+type EgressHeaders struct {
+	// Domains are exact names such as api.example.com, or *. wildcards that
+	// cover subdomains only.
+	Domains []string `json:"domains"`
+	// Values are header values, by name. They stay in the instance's memory,
+	// never stored with it.
+	Values map[string]string `json:"values,omitempty"`
+	// FromSecret maps header names to secret TIDs or name/<exact-name>, which
+	// the instance reads with its own role, so grant it secret:<target>:read.
+	FromSecret map[string]string `json:"fromSecret,omitempty"`
+}
+
+// SetEgressHeaders sets the domains whose requests from the instance carry
+// headers, next to Limrun-Instance-Id, with no tunnel, and those headers:
+// values, and secret references the instance reads with its role. Each call
+// replaces the whole set. Values stay in the instance's memory, never stored
+// with it, and a name may not be both a value and a secret. The guest's
+// network answers those domains itself and decrypts their HTTPS with a
+// certificate authority the guest trusts, so an app that pins certificates
+// cannot reach them; a tunnel's domain takes precedence. It needs a
+// full-control token, and the first call can take over a minute while the
+// guest trusts the inspection CA. It returns the set the
+// instance applied, which never holds a secret's value.
+//
+// A refused set fails with status 400, a secret that can never be read with
+// 503, and a secret read that may pass on retry with 502; match them with
+// limrun.IsDirectInstanceHTTPError.
+func (c *Client) SetEgressHeaders(ctx context.Context, set EgressHeaders) (*EgressHeaders, error) {
+	applied, err := egress.Put(ctx, c.http, egress.Set{Domains: set.Domains, Headers: set.Values, HeadersFromSecret: set.FromSecret})
+	if err != nil {
+		return nil, err
+	}
+	return &EgressHeaders{Domains: applied.Domains, Values: applied.Headers, FromSecret: applied.HeadersFromSecret}, nil
 }
 
 // RestoreSnapshotOptions configures RestoreSnapshot.
@@ -987,23 +1027,5 @@ func (c *Client) handleMessage(data json.RawMessage) bool {
 	return true
 }
 
-// withReason replaces a JSON error body with the message or reason it carries,
-// so the error reads as the server's text rather than raw JSON.
-func withReason(err error) error {
-	var he *direct.HTTPError
-	if !errors.As(err, &he) {
-		return err
-	}
-	var body struct {
-		Message string `json:"message"`
-		Reason  string `json:"reason"`
-	}
-	if json.Unmarshal([]byte(he.Body), &body) == nil {
-		if body.Message != "" {
-			he.Body = body.Message
-		} else if body.Reason != "" {
-			he.Body = body.Reason
-		}
-	}
-	return err
-}
+// withReason makes an error read as the server's reason rather than raw JSON.
+func withReason(err error) error { return direct.WithReason(err) }
