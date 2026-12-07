@@ -132,7 +132,7 @@ func (c Client) Download(ctx context.Context, url, path string) error {
 		return err
 	}
 	defer res.Body.Close()
-	f, err := os.Create(path)
+	f, err := os.Create(path) // #nosec G304 -- writes to the local path the caller asked to download into.
 	if err != nil {
 		return err
 	}
@@ -144,7 +144,7 @@ func (c Client) Download(ctx context.Context, url, path string) error {
 	return closeErr
 }
 func (c Client) Upload(ctx context.Context, url, path string) (string, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- reads the local file the caller asked to upload.
 	if err != nil {
 		return "", err
 	}

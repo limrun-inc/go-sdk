@@ -108,6 +108,7 @@ func StartArgentBridge(ctx context.Context, client *Client, options ...ArgentBri
 	mediaDir := filepath.Join(workDir, "media")
 	shimDir := filepath.Join(workDir, "bin")
 	for _, dir := range []string{mediaDir, shimDir} {
+		// #nosec G301 -- subfolder of a private temp folder; Argent runs as the same user.
 		if err = os.Mkdir(dir, 0o755); err != nil {
 			os.RemoveAll(workDir)
 			return nil, err
@@ -135,6 +136,7 @@ func StartArgentBridge(ctx context.Context, client *Client, options ...ArgentBri
 	bridgeURL, _ := json.Marshal(baseURL)
 	source := strings.Replace(argentXcrunSource, "const bridgeUrl = process.env.LIMRUN_ARGENT_BRIDGE_URL;", "const bridgeUrl = "+string(bridgeURL)+";", 1)
 	source = strings.Replace(source, "const device = JSON.parse(process.env.LIMRUN_ARGENT_DEVICE || 'null');", "const device = "+string(device)+";", 1)
+	// #nosec G306 -- the xcrun shim must be executable; it holds no credentials.
 	if err = os.WriteFile(filepath.Join(shimDir, "xcrun"), []byte(source), 0o755); err != nil {
 		return fail(err)
 	}
@@ -147,6 +149,7 @@ func StartArgentBridge(ctx context.Context, client *Client, options ...ArgentBri
 		}
 		providersDir = filepath.Join(home, ".argent", "providers")
 	}
+	// #nosec G301 -- Argent's provider folder in the user's home uses normal permissions.
 	if err = os.MkdirAll(providersDir, 0o755); err != nil {
 		return fail(err)
 	}
@@ -169,6 +172,7 @@ func StartArgentBridge(ctx context.Context, client *Client, options ...ArgentBri
 		}},
 	}, "", "  ")
 	descriptorPath := filepath.Join(providersDir, providerID+".json")
+	// #nosec G306 -- descriptor holds a loopback URL and device ID that Argent reads.
 	if err = os.WriteFile(descriptorPath, descriptor, 0o644); err != nil {
 		return fail(err)
 	}
@@ -548,6 +552,7 @@ func (s *argentSession) screenshot(ctx context.Context, scaled bool) (map[string
 	for _, f := range stale {
 		_ = os.Remove(f)
 	}
+	// #nosec G306 -- screenshot sits in a private temp folder for Argent to read.
 	if err = os.WriteFile(file, png, 0o644); err != nil {
 		return nil, err
 	}

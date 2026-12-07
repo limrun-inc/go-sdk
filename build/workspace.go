@@ -60,7 +60,7 @@ func InferBuildTarget(root string) string {
 		if d.Name() != "BUILD" && d.Name() != "BUILD.bazel" {
 			return nil
 		}
-		data, err := os.ReadFile(path)
+		data, err := os.ReadFile(path) // #nosec G304 -- reads BUILD files inside the caller's Bazel workspace.
 		if err != nil {
 			return nil
 		}
@@ -98,7 +98,7 @@ func InferBuildTarget(root string) string {
 	return ""
 }
 func DetectBazelMajorVersion(dir string) *int {
-	raw, err := os.ReadFile(filepath.Join(dir, ".bazelversion"))
+	raw, err := os.ReadFile(filepath.Join(dir, ".bazelversion")) // #nosec G304 -- reads .bazelversion from the caller's Bazel workspace.
 	if err != nil {
 		return nil
 	}
@@ -147,7 +147,7 @@ func RenderLimrunBazelrc(port int, key string, isMacClient bool) (string, error)
 }
 func EnsureTryImport(dir string) (bool, error) {
 	path := filepath.Join(dir, ".bazelrc")
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 -- reads the workspace's own .bazelrc to add the import line.
 	if err != nil && !os.IsNotExist(err) {
 		return false, err
 	}
@@ -161,6 +161,7 @@ func EnsureTryImport(dir string) (bool, error) {
 	if current != "" {
 		next = strings.TrimRight(current, "\n") + "\n\n" + next
 	}
+	// #nosec G306 -- .bazelrc is project config that Bazel and the user read; no secrets.
 	if err = os.WriteFile(path, []byte(next), 0644); err != nil {
 		return false, err
 	}
@@ -198,11 +199,13 @@ func WriteRBEWorkspaceFiles(workspace, key string, port int, options ...RBEWorks
 		return nil, err
 	}
 	dir := filepath.Join(workspace, LimrunDir)
+	// #nosec G301 -- project folder for generated Bazel config that the user's tools read.
 	if err = os.MkdirAll(dir, 0755); err != nil {
 		return nil, err
 	}
 	result := &RBEWorkspaceFiles{BuildFile: filepath.Join(dir, "BUILD"), BazelrcFragment: filepath.Join(dir, "bazelrc")}
 	for _, file := range []struct{ path, text string }{{result.BuildFile, build}, {result.BazelrcFragment, rc}, {filepath.Join(dir, ".gitignore"), "*\n"}} {
+		// #nosec G306 -- generated Bazel config holds a loopback port and Xcode version, no secrets.
 		if err = os.WriteFile(file.path, []byte(file.text), 0644); err != nil {
 			return nil, err
 		}

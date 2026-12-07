@@ -50,7 +50,7 @@ func (t *ADB) Start() error {
 	if err != nil {
 		return err
 	}
-	out, err := exec.Command(t.ADBPath, "connect", t.Addr()).CombinedOutput()
+	out, err := exec.Command(t.ADBPath, "connect", t.Addr()).CombinedOutput() // #nosec G204 -- caller-chosen adb binary with fixed connect arguments to a loopback address.
 	if err != nil {
 		t.Close()
 		return fmt.Errorf("failed to connect adb: %w %s", err, out)

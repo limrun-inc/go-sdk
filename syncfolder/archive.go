@@ -3,7 +3,7 @@ package syncfolder
 import (
 	"archive/zip"
 	"context"
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- hashes a local path into a stable folder name, not for security.
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -88,7 +88,7 @@ func ExtractAppArchiveToStablePath(input string) (PreparedAppBundle, error) {
 		}
 		appName = name
 	}
-	hash := sha1.Sum([]byte(absolute))
+	hash := sha1.Sum([]byte(absolute)) // #nosec G401 -- hashes the archive path into a stable folder name, not for security.
 	base := strings.TrimSuffix(filepath.Base(absolute), filepath.Ext(absolute))
 	base = strings.Trim(regexp.MustCompile(`[^A-Za-z0-9._-]+`).ReplaceAllString(base, "-"), "-")
 	if base == "" {
@@ -174,9 +174,10 @@ func ExtractAppArchiveToStablePath(input string) (PreparedAppBundle, error) {
 				}
 				if err == nil {
 					var out *os.File
+					// #nosec G304 -- entry path is checked to stay inside the extracted app bundle.
 					out, err = os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, perm)
 					if err == nil {
-						_, err = io.Copy(out, in)
+						_, err = io.Copy(out, in) // #nosec G110 -- unpacks the caller's own local app archive, not downloaded data.
 						err = errors.Join(err, out.Close())
 						if err == nil {
 							err = os.Chmod(target, perm)

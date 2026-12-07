@@ -2,7 +2,7 @@ package macos
 
 import (
 	"context"
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- hashes a guest path into a cache folder name, not for security.
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -100,7 +100,7 @@ func (c *Client) Sync(ctx context.Context, localPath string, opts *SyncOptions) 
 	if err != nil {
 		return nil, err
 	}
-	sum := sha1.Sum([]byte(destination))
+	sum := sha1.Sum([]byte(destination)) // #nosec G401 -- short hash names a basis cache folder, not a security control.
 	if o.BasisCacheDir != "" {
 		cache = filepath.Join(cache, hex.EncodeToString(sum[:4]))
 	} else {
@@ -145,7 +145,7 @@ func (c *Client) PushFile(ctx context.Context, localPath, remotePath string) (st
 	if remotePath == "" {
 		return "", errors.New("remotePath must not be empty")
 	}
-	f, err := os.Open(localPath)
+	f, err := os.Open(localPath) // #nosec G304 -- reads the local file the caller asked to push.
 	if err != nil {
 		return "", err
 	}
