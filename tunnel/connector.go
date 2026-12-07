@@ -201,7 +201,7 @@ func (c *Connector) send(message any) {
 	}
 }
 func jitter(delay time.Duration) time.Duration {
-	return time.Duration(float64(delay) * (.75 + rand.Float64()*.5))
+	return time.Duration(float64(delay) * (.75 + rand.Float64()*.5)) // #nosec G404 -- reconnect jitter, not a secret.
 }
 func (c *Connector) control(endpoint string) {
 	for c.ctx.Err() == nil {
