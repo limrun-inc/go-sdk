@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.21.1](https://github.com/limrun-inc/go-sdk/compare/v0.21.0...v0.21.1) (2026-12-07)
+
+
+### Features
+
+* **macos:** read and act on a Mac's element tree ([#85](https://github.com/limrun-inc/go-sdk/issues/85)) ([10ec3b6](https://github.com/limrun-inc/go-sdk/commit/10ec3b634ce706a28c430bcd2ff094e919f5f2fa))
+
+
+### Chores
+
+* release 0.21.1 ([#96](https://github.com/limrun-inc/go-sdk/issues/96)) ([f965fe3](https://github.com/limrun-inc/go-sdk/commit/f965fe39340007cb983fbfb914a18da2ff6432f4))
+
 ## [0.21.0](https://github.com/limrun-inc/go-sdk/compare/v0.20.0...v0.21.0) (2026-12-07)
 
 
