@@ -649,3 +649,9 @@ func (r *AndroidInstanceService) ListEvents(ctx context.Context, id string, opts
 func (r *AndroidInstanceService) ListPerformanceCaptures(ctx context.Context, id string, opts ...option.RequestOption) ([]session.Artifact, error) {
 	return r.ListSessionArtifacts(ctx, id, session.Performance, opts...)
 }
+
+// ListBatteryCaptures lists the instance's persisted battery captures: JSONL files of
+// session.BatterySample, saved beside each performance capture on an image with a battery estimate.
+func (r *AndroidInstanceService) ListBatteryCaptures(ctx context.Context, id string, opts ...option.RequestOption) ([]session.Artifact, error) {
+	return r.ListSessionArtifacts(ctx, id, session.Battery, opts...)
+}
