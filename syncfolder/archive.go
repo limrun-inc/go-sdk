@@ -174,7 +174,8 @@ func ExtractAppArchiveToStablePath(input string) (PreparedAppBundle, error) {
 				}
 				if err == nil {
 					var out *os.File
-					out, err = os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, perm) // #nosec G304 -- entry path is checked to stay inside the extracted app bundle.
+					// #nosec G304 -- entry path is checked to stay inside the extracted app bundle.
+					out, err = os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, perm)
 					if err == nil {
 						_, err = io.Copy(out, in) // #nosec G110 -- unpacks the caller's own local app archive, not downloaded data.
 						err = errors.Join(err, out.Close())

@@ -110,7 +110,8 @@ func BasisCache(local, override string) (key, dir string, err error) {
 	return
 }
 func hashFile(name string) (string, error) {
-	f, err := os.Open(name) // #nosec G304 -- hashes a synced local file or its basis cache copy.
+	// #nosec G304 -- hashes a synced local file or its basis cache copy.
+	f, err := os.Open(name)
 	if err != nil {
 		return "", err
 	}
@@ -513,7 +514,8 @@ func cachePut(root string, f entry) error {
 		return err
 	}
 	defer source.Close()
-	output, err := os.Create(dst) // #nosec G304 -- dst is the cache path of a file from the local walk.
+	// #nosec G304 -- dst is the cache path of a file from the local walk.
+	output, err := os.Create(dst)
 	if err != nil {
 		return err
 	}
