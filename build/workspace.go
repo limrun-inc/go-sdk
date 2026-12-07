@@ -161,7 +161,8 @@ func EnsureTryImport(dir string) (bool, error) {
 	if current != "" {
 		next = strings.TrimRight(current, "\n") + "\n\n" + next
 	}
-	if err = os.WriteFile(path, []byte(next), 0644); err != nil { // #nosec G306 -- .bazelrc is project config that Bazel and the user read; no secrets.
+	// #nosec G306 -- .bazelrc is project config that Bazel and the user read; no secrets.
+	if err = os.WriteFile(path, []byte(next), 0644); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -198,12 +199,14 @@ func WriteRBEWorkspaceFiles(workspace, key string, port int, options ...RBEWorks
 		return nil, err
 	}
 	dir := filepath.Join(workspace, LimrunDir)
-	if err = os.MkdirAll(dir, 0755); err != nil { // #nosec G301 -- project folder for generated Bazel config that the user's tools read.
+	// #nosec G301 -- project folder for generated Bazel config that the user's tools read.
+	if err = os.MkdirAll(dir, 0755); err != nil {
 		return nil, err
 	}
 	result := &RBEWorkspaceFiles{BuildFile: filepath.Join(dir, "BUILD"), BazelrcFragment: filepath.Join(dir, "bazelrc")}
 	for _, file := range []struct{ path, text string }{{result.BuildFile, build}, {result.BazelrcFragment, rc}, {filepath.Join(dir, ".gitignore"), "*\n"}} {
-		if err = os.WriteFile(file.path, []byte(file.text), 0644); err != nil { // #nosec G306 -- generated Bazel config holds a loopback port and Xcode version, no secrets.
+		// #nosec G306 -- generated Bazel config holds a loopback port and Xcode version, no secrets.
+		if err = os.WriteFile(file.path, []byte(file.text), 0644); err != nil {
 			return nil, err
 		}
 	}

@@ -120,7 +120,8 @@ func (c *DaemonClient) PullFile(ctx context.Context, remote, local string) error
 	if err != nil {
 		return err
 	}
-	if err = os.MkdirAll(filepath.Dir(destination), 0755); err != nil { // #nosec G301 -- creates the caller's chosen download folder with normal permissions.
+	// #nosec G301 -- creates the caller's chosen download folder with normal permissions.
+	if err = os.MkdirAll(filepath.Dir(destination), 0755); err != nil {
 		return err
 	}
 	dir, err := os.MkdirTemp(filepath.Dir(destination), ".lim-download-")

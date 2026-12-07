@@ -79,7 +79,8 @@ func Save(body io.Reader, header http.Header, target string) (*Result, error) {
 	}
 	media, _, _ := mime.ParseMediaType(header.Get("Content-Type"))
 	if media == TarContentType {
-		if err := os.MkdirAll(target, 0o755); err != nil { // #nosec G301 -- creates the caller's chosen pull destination with normal folder permissions.
+		// #nosec G301 -- creates the caller's chosen pull destination with normal folder permissions.
+		if err := os.MkdirAll(target, 0o755); err != nil {
 			return nil, err
 		}
 		if err := Unpack(body, target); err != nil {
@@ -95,7 +96,8 @@ func Save(body io.Reader, header http.Header, target string) (*Result, error) {
 
 func writeFile(body io.Reader, target string) error {
 	dir := filepath.Dir(target)
-	if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- creates the parent folder of the caller's chosen pull destination.
+	// #nosec G301 -- creates the parent folder of the caller's chosen pull destination.
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	temp, err := os.CreateTemp(dir, ".lim-pull-*")
@@ -110,7 +112,8 @@ func writeFile(body io.Reader, target string) error {
 	if err != nil {
 		return err
 	}
-	if err = os.Chmod(temp.Name(), 0o644); err != nil { // #nosec G302 -- gives the pulled file the usual mode of a downloaded file.
+	// #nosec G302 -- gives the pulled file the usual mode of a downloaded file.
+	if err = os.Chmod(temp.Name(), 0o644); err != nil {
 		return err
 	}
 	return os.Rename(temp.Name(), target)
@@ -227,7 +230,8 @@ func makeDirs(root, rel string) error {
 		info, err := os.Lstat(current)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			if err := os.Mkdir(current, 0o755); err != nil { // #nosec G301 -- folders of a pulled tree get normal permissions under the caller's destination.
+			// #nosec G301 -- folders of a pulled tree get normal permissions under the caller's destination.
+			if err := os.Mkdir(current, 0o755); err != nil {
 				return err
 			}
 		case err != nil:

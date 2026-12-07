@@ -291,7 +291,8 @@ func ReconstructSeedFromLocalFiles(ctx context.Context, opts ReconstructSeedOpti
 	if opts.OnProgress != nil {
 		opts.OnProgress(0, result.TotalDownloadBytes)
 	}
-	if err = os.MkdirAll(filepath.Dir(opts.OutputPath), 0755); err != nil { // #nosec G301 -- creates the parent folder of the caller's chosen output path.
+	// #nosec G301 -- creates the parent folder of the caller's chosen output path.
+	if err = os.MkdirAll(filepath.Dir(opts.OutputPath), 0755); err != nil {
 		return result, err
 	}
 	out, err := os.CreateTemp(filepath.Dir(opts.OutputPath), ".reconstruct-*")
