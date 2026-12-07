@@ -13,7 +13,9 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/gorilla/websocket"
 	limrun "github.com/limrun-inc/go-sdk"
@@ -174,6 +176,35 @@ func replies(msg map[string]any) []map[string]any {
 			out = append(out, map[string]any{"permission": p["permission"], "app": p["app"], "client": "com.example.App", "allowed": p["allowed"]})
 		}
 		result["permissions"] = out
+	case "elementTree":
+		result["json"] = elementTreeJSON
+		if msg["waitForIdleTimeoutMs"] != nil {
+			result["idle"] = true
+		}
+	case "focusedElement":
+		result["json"] = nil
+		if !noFocus.Load() {
+			result["json"] = `{"type":"TextField","role":"AXTextField","role_description":"text field","AXValue":"hi","enabled":true,"focused":true,"pid":7,"actions":[],"frame":{"x":1,"y":2,"width":3,"height":4},"AXFrame":"{{1, 2}, {3, 4}}"}`
+		}
+	case "tapElement":
+		if sel := msg["selector"].(map[string]any); sel["label"] == "Twice" {
+			result["error"], result["code"] = "2 elements match AXLabel=\"Twice\"", "ambiguous_selector"
+			break
+		}
+		result["elementLabel"], result["elementType"], result["method"] = "Save", "Button", "click"
+		if msg["activate"] != nil {
+			result["method"] = msg["activate"]
+		}
+	case "incrementElement", "decrementElement":
+		result["elementLabel"] = "Volume"
+	case "setElementValue":
+		if msg["selector"] == nil {
+			result["error"], result["code"] = "nothing has keyboard focus", "no_focused_element"
+			break
+		}
+		result["elementLabel"] = "Name"
+	case "axPerform":
+		return []map[string]any{axPerformReply(msg)}
 	case "appLogTail":
 		result["bundleId"], result["logs"] = msg["bundleId"], "one\ntwo"
 	case "appInstallation":
@@ -794,3 +825,287 @@ func TestSetEgressHeaders(t *testing.T) {
 		t.Errorf("bodies = %v, want %v", got, want)
 	}
 }
+
+// elementTreeJSON is a trimmed elementTree reply from a guest showing Finder,
+// with a number and a bool AXValue added.
+const elementTreeJSON = `[{"actions":[],"AXFrame":"{{0.0, 1116.0}, {0.0, 0.0}}","AXLabel":"Finder","children":[` +
+	`{"actions":["press","showMenu"],"AXFrame":"{{449.0, 227.0}, {81.0, 20.0}}","AXLabel":"Recents","url":"file:///Users/limrun/","domId":"recents","AXValue":"Recents","AXUniqueId":"recents","enabled":true,"focused":true,"frame":{"height":20,"width":81,"x":449,"y":227},"pid":353,"role":"AXStaticText","role_description":"text","type":"StaticText"},` +
+	`{"actions":["increment","decrement"],"AXFrame":"{{10.0, 20.0}, {100.0, 20.0}}","AXValue":24,"enabled":true,"frame":{"height":20,"width":100,"x":10,"y":20},"pid":353,"role":"AXSlider","role_description":"slider","type":"Slider"},` +
+	`{"actions":["press","Archive"],"AXFrame":"{{10.0, 50.0}, {20.0, 20.0}}","AXValue":true,"shortcut":"⌘⇧E","edited":true,"required":true,"invalid":"spelling","minimized":true,"fullScreen":true,"expanded":false,"enabled":true,"frame":{"height":20,"width":20,"x":10,"y":50},"pid":353,"role":"AXCheckBox","role_description":"checkbox","subrole":"AXSwitch","type":"CheckBox"}` +
+	`],"enabled":true,"frame":{"height":0,"width":0,"x":0,"y":1116},"has_offscreen_children":true,"pid":353,"role":"AXApplication","role_description":"application","type":"Application"}]`
+
+// noFocus makes the fake guest report that nothing has keyboard focus.
+var noFocus atomic.Bool
+
+func TestElementTreeAndElementCommands(t *testing.T) {
+	ctx := context.Background()
+	srv, _, signals := guest(t)
+	mac := connect(t, srv.URL)
+
+	raw, err := mac.ElementTree(ctx, nil)
+	if err != nil || raw != elementTreeJSON {
+		t.Fatalf("ElementTree = %q, %v", raw, err)
+	}
+	tree, err := mac.ElementTreeNodes(ctx, &macos.AccessibilityPoint{X: 450, Y: 230})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tree) != 1 || tree[0].Type != "Application" || !tree[0].HasOffscreenChildren || len(tree[0].Children) != 3 {
+		t.Fatalf("ElementTreeNodes = %+v", tree)
+	}
+	text, slider, check := tree[0].Children[0], tree[0].Children[1], tree[0].Children[2]
+	if text.AXValue != "Recents" || *text.AXUniqueID != "recents" || !text.Focused || text.Frame != (macos.ElementTreeFrame{X: 449, Y: 227, Width: 81, Height: 20}) {
+		t.Errorf("static text = %+v", text)
+	}
+	if *text.URL != "file:///Users/limrun/" || *text.DomID != "recents" || text.Shortcut != nil || text.Invalid != nil || text.Edited {
+		t.Errorf("static text's web fields = %+v", text)
+	}
+	if !check.Minimized || !check.FullScreen || check.Expanded == nil || *check.Expanded || slider.Expanded != nil || slider.Minimized {
+		t.Errorf("window state fields = %+v, %+v", check, slider)
+	}
+	if *check.Shortcut != "⌘⇧E" || !check.Edited || !check.Required || *check.Invalid != "spelling" || !reflect.DeepEqual(check.Actions, []string{"press", "Archive"}) {
+		t.Errorf("checkbox's state fields = %+v", check)
+	}
+	if slider.AXValue != float64(24) || check.AXValue != true || *check.Subrole != "AXSwitch" || slider.Subrole != nil {
+		t.Errorf("AXValue = %#v, %#v; subroles %v, %v", slider.AXValue, check.AXValue, slider.Subrole, check.Subrole)
+	}
+	// The nodes encode back to the server's JSON.
+	var want, got any
+	again, _ := json.Marshal(tree)
+	_ = json.Unmarshal([]byte(elementTreeJSON), &want)
+	_ = json.Unmarshal(again, &got)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("round trip =\n%s\nwant\n%s", again, elementTreeJSON)
+	}
+
+	read, err := mac.ReadElementTree(ctx, nil, macos.ElementTreeOptions{VisibleOnly: true, WaitForIdleTimeout: 2 * time.Second})
+	if err != nil || read.Idle == nil || !*read.Idle || len(read.Tree) != 1 {
+		t.Fatalf("ReadElementTree = %+v, %v", read, err)
+	}
+	if read, _ := mac.ReadElementTree(ctx, nil); read.Idle != nil {
+		t.Errorf("Idle = %v without an idle wait", *read.Idle)
+	}
+
+	focused, err := mac.FocusedElement(ctx)
+	if err != nil || focused.Element == nil || focused.Element.Type != "TextField" || focused.Element.AXValue != "hi" {
+		t.Fatalf("FocusedElement = %+v, %v", focused, err)
+	}
+	noFocus.Store(true)
+	defer noFocus.Store(false)
+	if focused, err := mac.FocusedElement(ctx); err != nil || focused.Element != nil {
+		t.Errorf("FocusedElement with nothing focused = %+v, %v", focused, err)
+	}
+
+	tapped, err := mac.TapElement(ctx, macos.AccessibilitySelector{AccessibilityID: "save"})
+	if err != nil || *tapped != (macos.TapElementResult{Method: "click", ElementLabel: "Save", ElementType: "Button"}) {
+		t.Errorf("TapElement = %+v, %v", tapped, err)
+	}
+	tapped, err = mac.TapElement(ctx, macos.AccessibilitySelector{ElementType: "button", TitleContains: "sav"}, macos.TapElementOptions{Activate: "ax"})
+	if err != nil || tapped.Method != "ax" {
+		t.Errorf("TapElement ax = %+v, %v", tapped, err)
+	}
+	_, err = mac.TapElement(ctx, macos.AccessibilitySelector{Label: "Twice"})
+	var rejected *macos.CommandError
+	if !errors.As(err, &rejected) || rejected.Code != "ambiguous_selector" || err.Error() != `2 elements match AXLabel="Twice"` {
+		t.Errorf("ambiguous TapElement err = %#v", err)
+	}
+	up, err := mac.IncrementElement(ctx, macos.AccessibilitySelector{ElementType: "Slider"})
+	if err != nil || up.ElementLabel != "Volume" {
+		t.Errorf("IncrementElement = %+v, %v", up, err)
+	}
+	down, err := mac.DecrementElement(ctx, macos.AccessibilitySelector{LabelContains: "vol", Value: "24"})
+	if err != nil || down.ElementLabel != "Volume" {
+		t.Errorf("DecrementElement = %+v, %v", down, err)
+	}
+	set, err := mac.SetElementValue(ctx, "Ada", macos.AccessibilitySelector{AccessibilityID: "name", Title: "Name"})
+	if err != nil || set.ElementLabel != "Name" {
+		t.Errorf("SetElementValue = %+v, %v", set, err)
+	}
+	_, err = mac.SetElementValue(ctx, "Ada")
+	if !errors.As(err, &rejected) || rejected.Code != "no_focused_element" {
+		t.Errorf("SetElementValue on the focused element err = %#v", err)
+	}
+
+	wantSignals := []string{
+		`{"type":"elementTree"}`,
+		`{"point":{"x":450,"y":230},"type":"elementTree"}`,
+		`{"type":"elementTree","visibleOnly":true,"waitForIdleTimeoutMs":2000}`,
+		`{"type":"elementTree"}`,
+		`{"type":"focusedElement"}`,
+		`{"type":"focusedElement"}`,
+		`{"selector":{"accessibilityId":"save"},"type":"tapElement"}`,
+		`{"activate":"ax","selector":{"elementType":"button","titleContains":"sav"},"type":"tapElement"}`,
+		`{"selector":{"label":"Twice"},"type":"tapElement"}`,
+		`{"selector":{"elementType":"Slider"},"type":"incrementElement"}`,
+		`{"selector":{"labelContains":"vol","value":"24"},"type":"decrementElement"}`,
+		`{"selector":{"accessibilityId":"name","title":"Name"},"text":"Ada","type":"setElementValue"}`,
+		`{"text":"Ada","type":"setElementValue"}`,
+	}
+	if got := signals(); !reflect.DeepEqual(got, wantSignals) {
+		t.Errorf("signals =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(wantSignals, "\n"))
+	}
+}
+
+// axPerformReply is what limacvm answers an axPerform command with.
+func axPerformReply(msg map[string]any) map[string]any {
+	result := map[string]any{"type": "axPerformResult"}
+	sel, _ := msg["selector"].(map[string]any)
+	element := map[string]any{"type": "Button", "role": "AXButton", "role_description": "button", "AXLabel": "Save", "enabled": true, "pid": 7, "actions": []string{"press"}, "frame": map[string]any{"x": 1, "y": 2, "width": 3, "height": 4}, "AXFrame": "{{1, 2}, {3, 4}}"}
+	switch msg["action"] {
+	case "findText":
+		result["ranges"] = []any{
+			map[string]any{"location": 4, "length": 5, "frame": map[string]any{"x": 10, "y": 20, "width": 30, "height": 12}},
+			map[string]any{"location": 40, "length": 5},
+		}
+	case "selectMenuItem":
+		path := msg["path"].([]any)
+		if path[0] == "Nope" {
+			result["error"], result["code"] = `no menu "Nope"; the menu bar holds Apple, Finder, File`, "element_not_found"
+			break
+		}
+		result["path"], result["shortcut"] = []string{"File", "Export as PDF…"}, "⌘⇧E"
+	case "listMenuItems":
+		result["menu"] = []any{
+			map[string]any{"title": "New Folder", "enabled": true, "shortcut": "⌘⇧N", "children": []any{}},
+			map[string]any{"title": "Open With", "enabled": false, "children": []any{
+				map[string]any{"title": "TextEdit", "enabled": true, "checked": true, "children": []any{}},
+			}},
+		}
+	case "waitForElement":
+		if sel["label"] == "Spinner" {
+			result["error"], result["code"] = "no element matched within 1s", "timeout"
+			break
+		}
+		if msg["gone"] == true {
+			result["element"] = nil
+			break
+		}
+		result["element"] = element
+	case "replaceText", "selectText":
+		if sel == nil {
+			element["focused"] = true
+		}
+		result["element"] = element
+	default:
+		result["element"] = element
+	}
+	return result
+}
+
+func TestAXActions(t *testing.T) {
+	ctx := context.Background()
+	srv, _, signals := guest(t)
+	mac := connect(t, srv.URL)
+	save := macos.AccessibilitySelector{AccessibilityID: "save"}
+	window := macos.AccessibilitySelector{ElementType: "Window", Title: "Untitled"}
+	type node = *macos.ElementTreeNode
+
+	wantElement := macos.ElementTreeNode{Type: "Button", Role: "AXButton", RoleDescription: "button", AXLabel: ptr("Save"), Enabled: true, PID: 7, Actions: []string{"press"}, Frame: macos.Rect{X: 1, Y: 2, Width: 3, Height: 4}, AXFrame: "{{1, 2}, {3, 4}}"}
+	var wantSignals []string
+	for _, step := range []struct {
+		call   func() (node, error)
+		signal string
+	}{
+		{func() (node, error) { return mac.AXPress(ctx, save) }, `{"action":"press","selector":{"accessibilityId":"save"},"type":"axPerform"}`},
+		{func() (node, error) { return mac.AXIncrement(ctx, save) }, `{"action":"increment","selector":{"accessibilityId":"save"},"type":"axPerform"}`},
+		{func() (node, error) { return mac.AXDecrement(ctx, save) }, `{"action":"decrement","selector":{"accessibilityId":"save"},"type":"axPerform"}`},
+		{func() (node, error) { return mac.AXConfirm(ctx, save) }, `{"action":"confirm","selector":{"accessibilityId":"save"},"type":"axPerform"}`},
+		{func() (node, error) { return mac.AXCancel(ctx, save) }, `{"action":"cancel","selector":{"accessibilityId":"save"},"type":"axPerform"}`},
+		{func() (node, error) { return mac.AXRaise(ctx, window) }, `{"action":"raise","selector":{"elementType":"Window","title":"Untitled"},"type":"axPerform"}`},
+		{func() (node, error) { return mac.AXShowMenu(ctx, save) }, `{"action":"showMenu","selector":{"accessibilityId":"save"},"type":"axPerform"}`},
+		{func() (node, error) { return mac.AXPick(ctx, save) }, `{"action":"pick","selector":{"accessibilityId":"save"},"type":"axPerform"}`},
+		{func() (node, error) { return mac.AXScrollToVisible(ctx, save) }, `{"action":"scrollToVisible","selector":{"accessibilityId":"save"},"type":"axPerform"}`},
+		{func() (node, error) { return mac.AXShowAlternateUI(ctx, save) }, `{"action":"showAlternateUI","selector":{"accessibilityId":"save"},"type":"axPerform"}`},
+		{func() (node, error) { return mac.AXShowDefaultUI(ctx, save) }, `{"action":"showDefaultUI","selector":{"accessibilityId":"save"},"type":"axPerform"}`},
+		{func() (node, error) { return mac.AXAction(ctx, save, macos.AXActionPress) }, `{"action":"press","selector":{"accessibilityId":"save"},"type":"axPerform"}`},
+		{func() (node, error) { return mac.AXCustom(ctx, save, "Archive") }, `{"action":"custom","name":"Archive","selector":{"accessibilityId":"save"},"type":"axPerform"}`},
+		{func() (node, error) { return mac.AXFocus(ctx, save) }, `{"action":"focus","selector":{"accessibilityId":"save"},"type":"axPerform"}`},
+		{func() (node, error) { return mac.AXSelect(ctx, save, false) }, `{"action":"select","selected":false,"selector":{"accessibilityId":"save"},"type":"axPerform"}`},
+		{func() (node, error) { return mac.AXExpand(ctx, save) }, `{"action":"expand","selector":{"accessibilityId":"save"},"type":"axPerform"}`},
+		{func() (node, error) { return mac.AXCollapse(ctx, save) }, `{"action":"collapse","selector":{"accessibilityId":"save"},"type":"axPerform"}`},
+		{func() (node, error) { return mac.AXSelectText(ctx, &save, 2, 3) }, `{"action":"selectText","length":3,"location":2,"selector":{"accessibilityId":"save"},"type":"axPerform"}`},
+		{func() (node, error) { return mac.AXReplaceText(ctx, &save, "Ada") }, `{"action":"replaceText","selector":{"accessibilityId":"save"},"text":"Ada","type":"axPerform"}`},
+		{func() (node, error) {
+			return mac.AXSetFrame(ctx, window, macos.Rect{X: 0, Y: 25, Width: 800, Height: 600})
+		}, `{"action":"setFrame","frame":{"height":600,"width":800,"x":0,"y":25},"selector":{"elementType":"Window","title":"Untitled"},"type":"axPerform"}`},
+		{func() (node, error) { return mac.AXSetWindowState(ctx, window, macos.WindowStateFullScreen) }, `{"action":"setWindowState","selector":{"elementType":"Window","title":"Untitled"},"state":"fullScreen","type":"axPerform"}`},
+		{func() (node, error) { return mac.AXWaitForElement(ctx, save) }, `{"action":"waitForElement","selector":{"accessibilityId":"save"},"timeoutMs":10000,"type":"axPerform"}`},
+	} {
+		got, err := step.call()
+		if err != nil || got == nil || !reflect.DeepEqual(*got, wantElement) {
+			t.Errorf("%s = %+v, %v", step.signal, got, err)
+		}
+		wantSignals = append(wantSignals, step.signal)
+	}
+	// A nil selector targets the focused element.
+	replaced, err := mac.AXReplaceText(ctx, nil, "Ada")
+	if err != nil || !replaced.Focused {
+		t.Errorf("AXReplaceText = %+v, %v", replaced, err)
+	}
+	if _, err := mac.AXAction(ctx, save, "custom"); err == nil || !strings.Contains(err.Error(), "AXCustom") {
+		t.Errorf("AXAction with a nonstandard name err = %v", err)
+	}
+
+	ranges, err := mac.AXFindText(ctx, &save, "hello", macos.AXFindTextOptions{IgnoreCase: true})
+	wantRanges := []macos.TextRange{
+		{Location: 4, Length: 5, Frame: &macos.Rect{X: 10, Y: 20, Width: 30, Height: 12}},
+		{Location: 40, Length: 5},
+	}
+	if err != nil || !reflect.DeepEqual(ranges, wantRanges) {
+		t.Errorf("AXFindText = %+v, %v", ranges, err)
+	}
+	if _, err := mac.AXSelectText(ctx, nil, ranges[0].Location, ranges[0].Length); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mac.AXFindText(ctx, nil, "hello"); err != nil {
+		t.Fatal(err)
+	}
+
+	picked, err := mac.AXSelectMenuItem(ctx, []string{"file", "Export as PDF..."}, macos.AXMenuOptions{BundleID: "com.apple.Preview"})
+	if err != nil || !reflect.DeepEqual(*picked, macos.MenuSelection{Path: []string{"File", "Export as PDF…"}, Shortcut: "⌘⇧E"}) {
+		t.Errorf("AXSelectMenuItem = %+v, %v", picked, err)
+	}
+	_, err = mac.AXSelectMenuItem(ctx, []string{"Nope"})
+	var rejected *macos.CommandError
+	if !errors.As(err, &rejected) || rejected.Code != "element_not_found" || !strings.Contains(err.Error(), "Finder, File") {
+		t.Errorf("AXSelectMenuItem of a missing menu err = %#v", err)
+	}
+	menu, err := mac.AXListMenuItems(ctx, []string{"File"})
+	wantMenu := []macos.MenuItem{
+		{Title: "New Folder", Enabled: true, Shortcut: "⌘⇧N", Children: []macos.MenuItem{}},
+		{Title: "Open With", Children: []macos.MenuItem{{Title: "TextEdit", Enabled: true, Checked: true, Children: []macos.MenuItem{}}}},
+	}
+	if err != nil || !reflect.DeepEqual(menu, wantMenu) {
+		t.Errorf("AXListMenuItems = %+v, %v", menu, err)
+	}
+	if _, err := mac.AXListMenuItems(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	gone, err := mac.AXWaitForElement(ctx, save, macos.AXWaitForElementOptions{Gone: true, Timeout: 5 * time.Second})
+	if err != nil || gone != nil {
+		t.Errorf("AXWaitForElement gone = %+v, %v", gone, err)
+	}
+	_, err = mac.AXWaitForElement(ctx, macos.AccessibilitySelector{Label: "Spinner"}, macos.AXWaitForElementOptions{Timeout: time.Second})
+	if !errors.As(err, &rejected) || rejected.Code != "timeout" {
+		t.Errorf("AXWaitForElement timing out err = %#v", err)
+	}
+
+	wantSignals = append(wantSignals,
+		`{"action":"replaceText","text":"Ada","type":"axPerform"}`,
+		`{"action":"findText","ignoreCase":true,"selector":{"accessibilityId":"save"},"text":"hello","type":"axPerform"}`,
+		`{"action":"selectText","length":5,"location":4,"type":"axPerform"}`,
+		`{"action":"findText","text":"hello","type":"axPerform"}`,
+		`{"action":"selectMenuItem","bundleId":"com.apple.Preview","path":["file","Export as PDF..."],"type":"axPerform"}`,
+		`{"action":"selectMenuItem","path":["Nope"],"type":"axPerform"}`,
+		`{"action":"listMenuItems","path":["File"],"type":"axPerform"}`,
+		`{"action":"listMenuItems","type":"axPerform"}`,
+		`{"action":"waitForElement","gone":true,"selector":{"accessibilityId":"save"},"timeoutMs":5000,"type":"axPerform"}`,
+		`{"action":"waitForElement","selector":{"label":"Spinner"},"timeoutMs":1000,"type":"axPerform"}`,
+	)
+	if got := signals(); !reflect.DeepEqual(got, wantSignals) {
+		t.Errorf("signals =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(wantSignals, "\n"))
+	}
+}
+
+func ptr[T any](v T) *T { return &v }

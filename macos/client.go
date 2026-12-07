@@ -30,6 +30,7 @@ import (
 	"github.com/limrun-inc/go-sdk/internal/egress"
 	"github.com/limrun-inc/go-sdk/session"
 	"github.com/limrun-inc/go-sdk/tunnel"
+	"github.com/limrun-inc/go-sdk/websocket/ios"
 )
 
 // RunOptions sets the working directory, environment and timeout of Run.
@@ -669,6 +670,591 @@ func (c *Client) SetPermissions(ctx context.Context, changes []PermissionChange)
 	return out.Permissions, nil
 }
 
+// AccessibilitySelector picks one element of the element tree, as on iOS. All
+// non-empty fields must match, and exactly one element may match, else the
+// command fails with the ambiguous_selector code. ElementType matches the
+// node's Type, such as Button; it, LabelContains and TitleContains compare
+// case-insensitively.
+type AccessibilitySelector = ios.AccessibilitySelector
+
+// AccessibilityPoint is a position on the screen, in pixels of Screenshot.
+type AccessibilityPoint = ios.AccessibilityPoint
+
+// ElementTreeFrame is an element's bounding box in pixels of Screenshot, from
+// the top-left corner. Its center is a valid Tap point.
+type ElementTreeFrame = ios.ElementTreeFrame
+
+// TapElementResult is the element TapElement activated; Method is "click" or
+// "ax".
+type TapElementResult = ios.TapElementResult
+
+// ElementResult is the element a command acted on.
+type ElementResult = ios.ElementResult
+
+// CommandError is a command the instance rejected, the same type as on iOS.
+// Match it with errors.As. The element commands set Code to element_not_found,
+// ambiguous_selector, no_focused_element, no_usable_frame, invalid_request,
+// unavailable, action_failed or, for AXWaitForElement, timeout; Written stays
+// empty on macOS.
+type CommandError = ios.CommandError
+
+// ElementTreeNode is one element of the guest's accessibility hierarchy.
+type ElementTreeNode struct {
+	// Type is Role without its AX prefix, such as Button.
+	Type            string  `json:"type"`
+	Role            string  `json:"role"`
+	Subrole         *string `json:"subrole,omitempty"`
+	RoleDescription string  `json:"role_description"`
+	// AXLabel is the description, else the title, else a static text's value,
+	// else a field's placeholder.
+	AXLabel *string `json:"AXLabel,omitempty"`
+	Title   *string `json:"title,omitempty"`
+	// AXValue is a string, a float64 or a bool; nil when the element has none.
+	AXValue any `json:"AXValue,omitempty"`
+	// AXUniqueID is the element's accessibilityIdentifier.
+	AXUniqueID *string `json:"AXUniqueId,omitempty"`
+	Help       *string `json:"help,omitempty"`
+	Enabled    bool    `json:"enabled"`
+	Focused    bool    `json:"focused,omitempty"`
+	Selected   bool    `json:"selected,omitempty"`
+	PID        int     `json:"pid"`
+	// Shortcut is a menu item's key equivalent, such as ⌘⇧E.
+	Shortcut *string `json:"shortcut,omitempty"`
+	// URL is a link's, web area's or document's address.
+	URL *string `json:"url,omitempty"`
+	// Edited says the document has unsaved changes.
+	Edited bool `json:"edited,omitempty"`
+	// Required says a form field must be filled in.
+	Required bool `json:"required,omitempty"`
+	// Invalid says why the element's value is invalid, such as "true" or
+	// "spelling"; nil when it is valid.
+	Invalid *string `json:"invalid,omitempty"`
+	// DomID is a web element's id attribute, in Safari and other WebKit views.
+	DomID *string `json:"domId,omitempty"`
+	// Minimized says a window is minimized to the Dock.
+	Minimized bool `json:"minimized,omitempty"`
+	// FullScreen says a window is full screen.
+	FullScreen bool `json:"fullScreen,omitempty"`
+	// Expanded says whether a disclosure triangle, outline row or combo box is
+	// open; nil when the element cannot expand.
+	Expanded *bool `json:"expanded,omitempty"`
+	// Actions are the element's Accessibility actions. Apple's standard ones
+	// go by their AXActionName, such as press and showMenu; an app's own
+	// actions by the name it gives them, for AXCustom.
+	// Any other action keeps its raw name, such as AXZoomWindow.
+	Actions  []string          `json:"actions"`
+	Frame    ElementTreeFrame  `json:"frame"`
+	AXFrame  string            `json:"AXFrame"`
+	Children []ElementTreeNode `json:"children,omitempty"`
+	// HasOffscreenChildren says VisibleOnly left out some of the children.
+	HasOffscreenChildren bool `json:"has_offscreen_children,omitempty"`
+	// Truncated says the server cut this element's children at its 4000
+	// element limit.
+	Truncated bool `json:"truncated,omitempty"`
+}
+
+// ElementTreeOptions configures ElementTree, ElementTreeNodes and ReadElementTree.
+type ElementTreeOptions struct {
+	// VisibleOnly skips children whose nonempty frames lie outside the
+	// display. Full-tree reads only.
+	VisibleOnly bool
+	// WaitForIdleTimeout waits up to this long, at most 30 seconds, for the
+	// screen to settle before answering: until two reads in a row match and the
+	// screen stops animating. ElementTreeRead.Idle says whether it settled.
+	WaitForIdleTimeout time.Duration
+}
+
+// ElementTreeRead is an element tree and whether the screen settled.
+type ElementTreeRead struct {
+	Tree []ElementTreeNode
+	// Idle says whether the screen settled in time; nil unless
+	// WaitForIdleTimeout was set.
+	Idle *bool
+}
+
+// FocusedElement is where typed text would go.
+type FocusedElement struct {
+	// Element is the element with keyboard focus, without its children, or nil
+	// when none has it.
+	Element *ElementTreeNode
+}
+
+// TapElementOptions configures TapElement.
+type TapElementOptions struct {
+	// Activate is "click", the default, to scroll the element into view when
+	// possible and click its center with the mouse, or "ax" to press it through
+	// Accessibility (AXPress) without moving the mouse.
+	Activate string
+	// Timeout defaults to 90 seconds; scrolling an element into view on a busy
+	// screen can take a while.
+	Timeout time.Duration
+}
+
+func elementTreeParams(point *AccessibilityPoint, opts []ElementTreeOptions) (map[string]any, time.Duration) {
+	params := map[string]any{}
+	if point != nil {
+		params["point"] = point
+	}
+	var o ElementTreeOptions
+	if len(opts) > 0 {
+		o = opts[0]
+	}
+	if o.VisibleOnly {
+		params["visibleOnly"] = true
+	}
+	if o.WaitForIdleTimeout > 0 {
+		params["waitForIdleTimeoutMs"] = o.WaitForIdleTimeout.Milliseconds()
+	}
+	// The idle wait runs on the server before it answers, so the request waits for it too.
+	return params, elementTreeTimeout + o.WaitForIdleTimeout
+}
+
+// ElementTree returns the accessibility hierarchy of the frontmost app as the
+// server's JSON text: an array of root elements, with any system prompt in
+// front of the app first. Pass a non-nil point to get the element there, with
+// its children.
+func (c *Client) ElementTree(ctx context.Context, point *AccessibilityPoint, opts ...ElementTreeOptions) (string, error) {
+	read, err := c.readElementTree(ctx, point, opts)
+	if err != nil {
+		return "", err
+	}
+	return read.JSON, nil
+}
+
+// ElementTreeNodes returns the parsed accessibility hierarchy; see ElementTree.
+func (c *Client) ElementTreeNodes(ctx context.Context, point *AccessibilityPoint, opts ...ElementTreeOptions) ([]ElementTreeNode, error) {
+	read, err := c.ReadElementTree(ctx, point, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return read.Tree, nil
+}
+
+// ReadElementTree returns the parsed accessibility hierarchy and whether the
+// screen settled; see ElementTree.
+func (c *Client) ReadElementTree(ctx context.Context, point *AccessibilityPoint, opts ...ElementTreeOptions) (*ElementTreeRead, error) {
+	raw, err := c.readElementTree(ctx, point, opts)
+	if err != nil {
+		return nil, err
+	}
+	read := &ElementTreeRead{Idle: raw.Idle}
+	if raw.JSON != "" {
+		if err := json.Unmarshal([]byte(raw.JSON), &read.Tree); err != nil {
+			return nil, fmt.Errorf("parse element tree: %w", err)
+		}
+	}
+	return read, nil
+}
+
+type elementTreeReply struct {
+	JSON string `json:"json"`
+	Idle *bool  `json:"idle"`
+}
+
+func (c *Client) readElementTree(ctx context.Context, point *AccessibilityPoint, opts []ElementTreeOptions) (*elementTreeReply, error) {
+	params, timeout := elementTreeParams(point, opts)
+	var out elementTreeReply
+	if err := c.call(ctx, "elementTree", params, &out, timeout); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// FocusedElement returns the element with keyboard focus.
+func (c *Client) FocusedElement(ctx context.Context) (*FocusedElement, error) {
+	var out struct {
+		JSON *string `json:"json"`
+	}
+	if err := c.call(ctx, "focusedElement", map[string]any{}, &out, 0); err != nil {
+		return nil, err
+	}
+	focus := &FocusedElement{}
+	if out.JSON != nil {
+		if err := json.Unmarshal([]byte(*out.JSON), &focus.Element); err != nil {
+			return nil, fmt.Errorf("parse focused element: %w", err)
+		}
+	}
+	return focus, nil
+}
+
+// TapElement activates the element the selector matches: by default with a
+// click at its center, after scrolling it into view.
+func (c *Client) TapElement(ctx context.Context, selector AccessibilitySelector, opts ...TapElementOptions) (*TapElementResult, error) {
+	var o TapElementOptions
+	if len(opts) > 0 {
+		o = opts[0]
+	}
+	timeout := o.Timeout
+	if timeout == 0 {
+		timeout = tapElementTimeout
+	}
+	params := map[string]any{"selector": selector}
+	if o.Activate != "" {
+		params["activate"] = o.Activate
+	}
+	var out struct {
+		Method       string `json:"method"`
+		ElementLabel string `json:"elementLabel"`
+		ElementType  string `json:"elementType"`
+	}
+	if err := c.call(ctx, "tapElement", params, &out, timeout); err != nil {
+		return nil, err
+	}
+	return &TapElementResult{Method: out.Method, ElementLabel: out.ElementLabel, ElementType: out.ElementType}, nil
+}
+
+// IncrementElement increments a slider or stepper through Accessibility
+// (AXIncrement).
+func (c *Client) IncrementElement(ctx context.Context, selector AccessibilitySelector) (*ElementResult, error) {
+	return c.elementCommand(ctx, "incrementElement", map[string]any{"selector": selector})
+}
+
+// DecrementElement decrements a slider or stepper through Accessibility
+// (AXDecrement).
+func (c *Client) DecrementElement(ctx context.Context, selector AccessibilitySelector) (*ElementResult, error) {
+	return c.elementCommand(ctx, "decrementElement", map[string]any{"selector": selector})
+}
+
+// SetElementValue sets an element's AXValue directly, without key events.
+// Without a selector it targets the focused element.
+func (c *Client) SetElementValue(ctx context.Context, text string, selectors ...AccessibilitySelector) (*ElementResult, error) {
+	params := map[string]any{"text": text}
+	if len(selectors) > 0 {
+		params["selector"] = selectors[0]
+	}
+	return c.elementCommand(ctx, "setElementValue", params)
+}
+
+func (c *Client) elementCommand(ctx context.Context, kind string, params map[string]any) (*ElementResult, error) {
+	var out struct {
+		ElementLabel string `json:"elementLabel"`
+	}
+	if err := c.call(ctx, kind, params, &out, 0); err != nil {
+		return nil, err
+	}
+	return &ElementResult{ElementLabel: out.ElementLabel}, nil
+}
+
+// AXActionName is one of Apple's standard Accessibility actions, by the
+// friendly name ElementTreeNode.Actions lists it under.
+type AXActionName string
+
+const (
+	AXActionPress           AXActionName = "press"
+	AXActionIncrement       AXActionName = "increment"
+	AXActionDecrement       AXActionName = "decrement"
+	AXActionConfirm         AXActionName = "confirm"
+	AXActionCancel          AXActionName = "cancel"
+	AXActionRaise           AXActionName = "raise"
+	AXActionShowMenu        AXActionName = "showMenu"
+	AXActionPick            AXActionName = "pick"
+	AXActionScrollToVisible AXActionName = "scrollToVisible"
+	AXActionShowAlternateUI AXActionName = "showAlternateUI"
+	AXActionShowDefaultUI   AXActionName = "showDefaultUI"
+)
+
+var axActionNames = map[AXActionName]bool{
+	AXActionPress: true, AXActionIncrement: true, AXActionDecrement: true,
+	AXActionConfirm: true, AXActionCancel: true, AXActionRaise: true,
+	AXActionShowMenu: true, AXActionPick: true, AXActionScrollToVisible: true,
+	AXActionShowAlternateUI: true, AXActionShowDefaultUI: true,
+}
+
+// Rect is a rectangle on the screen in pixels of Screenshot, from the
+// top-left corner.
+type Rect = ElementTreeFrame
+
+// WindowState is the state AXSetWindowState puts a window in.
+type WindowState string
+
+const (
+	WindowStateMinimized  WindowState = "minimized"
+	WindowStateFullScreen WindowState = "fullScreen"
+	WindowStateNormal     WindowState = "normal"
+)
+
+// TextRange is a span of an element's text, in UTF-16 code units as
+// JavaScript and NSString count them, that AXFindText found.
+type TextRange struct {
+	Location int `json:"location"`
+	Length   int `json:"length"`
+	// Frame is where the text is on the screen; nil when the app does not
+	// report it.
+	Frame *Rect `json:"frame,omitempty"`
+}
+
+// AXFindTextOptions configures AXFindText.
+type AXFindTextOptions struct {
+	// IgnoreCase matches text regardless of case.
+	IgnoreCase bool
+}
+
+// AXMenuOptions configures AXSelectMenuItem and AXListMenuItems.
+type AXMenuOptions struct {
+	// BundleID picks the running app whose menu bar to use; empty means the
+	// frontmost app.
+	BundleID string
+}
+
+// MenuItem is an item of an app's menu bar, as AXListMenuItems returns it.
+type MenuItem struct {
+	Title   string `json:"title"`
+	Enabled bool   `json:"enabled"`
+	// Shortcut is the item's key equivalent, such as ⌘⇧E; empty when it has
+	// none.
+	Shortcut string `json:"shortcut,omitempty"`
+	// Checked says a toggle item shows a checkmark.
+	Checked  bool       `json:"checked,omitempty"`
+	Children []MenuItem `json:"children"`
+}
+
+// MenuSelection is the menu item AXSelectMenuItem pressed.
+type MenuSelection struct {
+	// Path holds the titles as the app spells them.
+	Path []string `json:"path"`
+	// Shortcut is the item's key equivalent; empty when it has none.
+	Shortcut string `json:"shortcut,omitempty"`
+}
+
+// AXWaitForElementOptions configures AXWaitForElement: Gone waits until no
+// element matches instead of until one does, and Timeout, at most 60 seconds,
+// defaults to 10 seconds. It is the iOS client's type.
+type AXWaitForElementOptions = ios.AXWaitForElementOptions
+
+// The AX methods act on the element the selector matches through
+// Accessibility, without moving the mouse, and return that element without
+// its children. An element that does not list the action in its Actions, or
+// cannot take the change, fails the command with the action_failed code.
+
+// AXAction performs one of Apple's standard Accessibility actions, for when
+// the action is chosen at run time; AXPress and its siblings name each one.
+// Use AXCustom for an action the app defines.
+func (c *Client) AXAction(ctx context.Context, selector AccessibilitySelector, action AXActionName) (*ElementTreeNode, error) {
+	if !axActionNames[action] {
+		return nil, fmt.Errorf("%q is not a standard Accessibility action; use AXCustom for an app's own actions", action)
+	}
+	return c.axElement(ctx, string(action), &selector, nil)
+}
+
+// AXPress presses a button, menu item, checkbox or other control.
+func (c *Client) AXPress(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.AXAction(ctx, selector, AXActionPress)
+}
+
+// AXIncrement increments a slider or stepper.
+func (c *Client) AXIncrement(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.AXAction(ctx, selector, AXActionIncrement)
+}
+
+// AXDecrement decrements a slider or stepper.
+func (c *Client) AXDecrement(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.AXAction(ctx, selector, AXActionDecrement)
+}
+
+// AXConfirm confirms the element, as Return does in a text field or a combo
+// box.
+func (c *Client) AXConfirm(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.AXAction(ctx, selector, AXActionConfirm)
+}
+
+// AXCancel cancels the element, as Escape does, such as a sheet or a search
+// field.
+func (c *Client) AXCancel(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.AXAction(ctx, selector, AXActionCancel)
+}
+
+// AXRaise brings a window to the front of its app.
+func (c *Client) AXRaise(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.AXAction(ctx, selector, AXActionRaise)
+}
+
+// AXShowMenu opens the element's context menu.
+func (c *Client) AXShowMenu(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.AXAction(ctx, selector, AXActionShowMenu)
+}
+
+// AXPick picks the element, such as a menu item or a pop-up button's choice.
+func (c *Client) AXPick(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.AXAction(ctx, selector, AXActionPick)
+}
+
+// AXScrollToVisible scrolls the element's scroll views until it is on the
+// screen.
+func (c *Client) AXScrollToVisible(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.AXAction(ctx, selector, AXActionScrollToVisible)
+}
+
+// AXShowAlternateUI shows the element's alternate controls, such as the ones
+// a toolbar or a notification reveals on hover.
+func (c *Client) AXShowAlternateUI(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.AXAction(ctx, selector, AXActionShowAlternateUI)
+}
+
+// AXShowDefaultUI hides the controls AXShowAlternateUI showed.
+func (c *Client) AXShowDefaultUI(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.AXAction(ctx, selector, AXActionShowDefaultUI)
+}
+
+// AXCustom performs an action the app defines, by the name the element's
+// Actions lists it under, such as "Archive".
+func (c *Client) AXCustom(ctx context.Context, selector AccessibilitySelector, name string) (*ElementTreeNode, error) {
+	return c.axElement(ctx, "custom", &selector, map[string]any{"name": name})
+}
+
+// AXFocus gives the element keyboard focus.
+func (c *Client) AXFocus(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.axElement(ctx, "focus", &selector, nil)
+}
+
+// AXSelect selects or deselects the element, such as a row of a table or an
+// outline, or a tab.
+func (c *Client) AXSelect(ctx context.Context, selector AccessibilitySelector, selected bool) (*ElementTreeNode, error) {
+	return c.axElement(ctx, "select", &selector, map[string]any{"selected": selected})
+}
+
+// AXExpand opens a disclosure triangle, an outline row or a combo box.
+func (c *Client) AXExpand(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.axElement(ctx, "expand", &selector, nil)
+}
+
+// AXCollapse closes a disclosure triangle, an outline row or a combo box.
+func (c *Client) AXCollapse(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.axElement(ctx, "collapse", &selector, nil)
+}
+
+// AXSelectText selects length UTF-16 code units of a text element's text from
+// location, as a TextRange from AXFindText gives them. A nil selector targets
+// the focused element.
+func (c *Client) AXSelectText(ctx context.Context, selector *AccessibilitySelector, location, length int) (*ElementTreeNode, error) {
+	return c.axElement(ctx, "selectText", selector, map[string]any{"location": location, "length": length})
+}
+
+// AXReplaceText replaces a text element's selected text with text, or inserts
+// it at the insertion point, without key events. A nil selector targets the
+// focused element.
+func (c *Client) AXReplaceText(ctx context.Context, selector *AccessibilitySelector, text string) (*ElementTreeNode, error) {
+	return c.axElement(ctx, "replaceText", selector, map[string]any{"text": text})
+}
+
+// AXSetFrame moves and resizes a window to frame.
+func (c *Client) AXSetFrame(ctx context.Context, selector AccessibilitySelector, frame Rect) (*ElementTreeNode, error) {
+	return c.axElement(ctx, "setFrame", &selector, map[string]any{"frame": frame})
+}
+
+// AXSetWindowState minimizes a window, makes it full screen, or returns it to
+// normal.
+func (c *Client) AXSetWindowState(ctx context.Context, selector AccessibilitySelector, state WindowState) (*ElementTreeNode, error) {
+	return c.axElement(ctx, "setWindowState", &selector, map[string]any{"state": state})
+}
+
+// AXFindText returns every occurrence, up to 100, of text in a text element's
+// value, with its frame on the screen when the app reports one. A nil
+// selector searches the focused element.
+func (c *Client) AXFindText(ctx context.Context, selector *AccessibilitySelector, text string, opts ...AXFindTextOptions) ([]TextRange, error) {
+	params := map[string]any{"text": text}
+	if len(opts) > 0 && opts[0].IgnoreCase {
+		params["ignoreCase"] = true
+	}
+	out, err := c.axPerform(ctx, "findText", selector, params, 0)
+	if err != nil {
+		return nil, err
+	}
+	return out.Ranges, nil
+}
+
+// AXSelectMenuItem presses the item at path in the menu bar, such as
+// []string{"File", "Export as PDF…"}, without opening the menus. Titles match
+// exactly, else regardless of case with "..." standing for "…". A missing
+// title fails with the element_not_found code and a message that lists the
+// titles at that level; a disabled item fails with action_failed.
+func (c *Client) AXSelectMenuItem(ctx context.Context, path []string, opts ...AXMenuOptions) (*MenuSelection, error) {
+	out, err := c.axPerform(ctx, "selectMenuItem", nil, menuParams(path, opts), 0)
+	if err != nil {
+		return nil, err
+	}
+	return &MenuSelection{Path: out.Path, Shortcut: out.Shortcut}, nil
+}
+
+// AXListMenuItems returns the menu items under path, or the whole menu bar
+// when path is empty. Separators are left out.
+func (c *Client) AXListMenuItems(ctx context.Context, path []string, opts ...AXMenuOptions) ([]MenuItem, error) {
+	out, err := c.axPerform(ctx, "listMenuItems", nil, menuParams(path, opts), 0)
+	if err != nil {
+		return nil, err
+	}
+	return out.Menu, nil
+}
+
+// AXWaitForElement waits until an element matches the selector and returns
+// the first match, without its children. With opts.Gone it waits until none
+// matches and returns nil. The instance checks every 250 milliseconds;
+// running out of time fails with the timeout code.
+func (c *Client) AXWaitForElement(ctx context.Context, selector AccessibilitySelector, opts ...AXWaitForElementOptions) (*ElementTreeNode, error) {
+	var o AXWaitForElementOptions
+	if len(opts) > 0 {
+		o = opts[0]
+	}
+	if o.Timeout == 0 {
+		o.Timeout = ios.AXWaitForElementDefaultTimeout
+	}
+	params := map[string]any{"timeoutMs": o.Timeout.Milliseconds()}
+	if o.Gone {
+		params["gone"] = true
+	}
+	// The wait runs on the instance before it answers, so the request waits for it too.
+	out, err := c.axPerform(ctx, "waitForElement", &selector, params, elementTreeTimeout+o.Timeout)
+	if err != nil {
+		return nil, err
+	}
+	return out.Element, nil
+}
+
+func menuParams(path []string, opts []AXMenuOptions) map[string]any {
+	params := map[string]any{}
+	if len(path) > 0 {
+		params["path"] = path
+	}
+	if len(opts) > 0 && opts[0].BundleID != "" {
+		params["bundleId"] = opts[0].BundleID
+	}
+	return params
+}
+
+// axPerformReply is the reply to an axPerform command; which fields are set
+// depends on the action.
+type axPerformReply struct {
+	Element  *ElementTreeNode `json:"element"`
+	Ranges   []TextRange      `json:"ranges"`
+	Path     []string         `json:"path"`
+	Shortcut string           `json:"shortcut"`
+	Menu     []MenuItem       `json:"menu"`
+}
+
+// axPerform sends the instance's one Accessibility command, which every AX
+// method goes through.
+func (c *Client) axPerform(ctx context.Context, action string, selector *AccessibilitySelector, params map[string]any, timeout time.Duration) (*axPerformReply, error) {
+	if params == nil {
+		params = map[string]any{}
+	}
+	params["action"] = action
+	if selector != nil {
+		params["selector"] = selector
+	}
+	var out axPerformReply
+	if err := c.call(ctx, "axPerform", params, &out, timeout); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *Client) axElement(ctx context.Context, action string, selector *AccessibilitySelector, params map[string]any) (*ElementTreeNode, error) {
+	out, err := c.axPerform(ctx, action, selector, params, 0)
+	if err != nil {
+		return nil, err
+	}
+	return out.Element, nil
+}
+
 // PersistOption persists a capture to Limrun's bucket after it stops; a nil
 // TTLSeconds keeps it for the server default, 72 hours.
 type PersistOption = session.PersistOption
@@ -997,12 +1583,20 @@ const (
 	acceptAuthDialogTimeout = 60 * time.Second
 	// The instance applies all of SetPermissions' changes in one pass.
 	setPermissionsTimeout = 60 * time.Second
+	// elementTreeTimeout is before any idle wait, as on iOS.
+	elementTreeTimeout = 30 * time.Second
+	// The server scrolls the element into view first, as on iOS.
+	tapElementTimeout = 90 * time.Second
 )
 
 // call sends a command on the signaling WebSocket and decodes its reply into out.
 func (c *Client) call(ctx context.Context, kind string, params, out any, timeout time.Duration) error {
 	data, err := c.signal.Call(ctx, kind, params, timeout)
 	if err != nil {
+		var rejected *control.CommandError
+		if errors.As(err, &rejected) {
+			return &CommandError{Message: rejected.Message, Code: rejected.Code, Written: rejected.Written}
+		}
 		return err
 	}
 	if out != nil {

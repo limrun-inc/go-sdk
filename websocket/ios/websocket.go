@@ -561,7 +561,9 @@ type CommandError struct {
 	Message string
 	// Code is the reason, stable to branch on: no_focused_element, covered_by_keyboard,
 	// element_not_found, ambiguous_selector, ambiguous_focus, no_usable_frame, busy,
-	// invalid_request, unavailable, input_failed or internal. New codes may appear.
+	// invalid_request, unavailable, input_failed, internal, action_failed (an AX method's
+	// element cannot take the action) or timeout (AXWaitForElement ran out of time). New
+	// codes may appear.
 	Code string
 	// Written is set by TypeText, SetElementValue and PressKey: WrittenNone when nothing reached
 	// the app, so a retry cannot double the text, and WrittenUnknown when input had started.
