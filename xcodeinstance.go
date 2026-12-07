@@ -150,6 +150,8 @@ type XcodeInstanceSpec struct {
 	InactivityTimeout string `json:"inactivityTimeout" api:"required" format:"duration"`
 	Region            string `json:"region" api:"required"`
 	HardTimeout       string `json:"hardTimeout" format:"duration"`
+	// The private tunnel the instance named at create.
+	Tunnel string `json:"tunnel"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
 		Role respjson.Field
@@ -157,6 +159,7 @@ type XcodeInstanceSpec struct {
 		InactivityTimeout respjson.Field
 		Region            respjson.Field
 		HardTimeout       respjson.Field
+		Tunnel            respjson.Field
 		ExtraFields       map[string]respjson.Field
 		raw               string
 	} `json:"-"`
@@ -260,6 +263,14 @@ type XcodeInstanceNewParamsSpec struct {
 	// timer starts once the instance becomes ready. Example values 1m, 10m, 3h.
 	// Default is 5m. Providing "0" uses the organization's default inactivity timeout.
 	InactivityTimeout param.Opt[string] `json:"inactivityTimeout,omitzero" format:"duration"`
+	// Names a private tunnel, created in the console (Network) or the API, that
+	// serves this instance. Creation fails while no connector (`lim tunnel run`)
+	// holds it, and the instance becomes ready only after the tunnel attaches.
+	// Builds and commands reach the tunnel's hosts through an HTTP proxy that
+	// HTTP_PROXY and HTTPS_PROXY name, which git over HTTP(S), Swift packages,
+	// CocoaPods and curl use. Downloads through URLSession, such as Swift package
+	// binary targets and registries, git over SSH and other raw TCP do not.
+	Tunnel param.Opt[string] `json:"tunnel,omitzero"`
 	// Where the instance will be created. If not given, the region is decided based on
 	// scheduling clues (client IP) and availability.
 	//
