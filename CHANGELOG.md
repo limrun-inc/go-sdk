@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.21.0](https://github.com/limrun-inc/go-sdk/compare/v0.20.0...v0.21.0) (2026-12-07)
+
+
+### Features
+
+* macOS egress headers on the running instance, and header secrets ([#66](https://github.com/limrun-inc/go-sdk/issues/66)) ([234fec1](https://github.com/limrun-inc/go-sdk/commit/234fec16fc3c06f205b2d07065d5911a77987fe3))
+* name a private tunnel on Xcode instances ([#92](https://github.com/limrun-inc/go-sdk/issues/92)) ([4e5ef26](https://github.com/limrun-inc/go-sdk/commit/4e5ef26a6421be627f77c849a913b0adc8efe59a))
+
+
+### Bug Fixes
+
+* **deps:** require Go 1.26 and update x/net and x/text ([#91](https://github.com/limrun-inc/go-sdk/issues/91)) ([2b2e89f](https://github.com/limrun-inc/go-sdk/commit/2b2e89f8e276f766fab2bebf73b3213f60fa2536))
+
+
+### Chores
+
+* annotate gosec findings that are safe in context ([#93](https://github.com/limrun-inc/go-sdk/issues/93)) ([6626b2b](https://github.com/limrun-inc/go-sdk/commit/6626b2b0c3b0f021e04ffbcf4e87f0480c77b1cd))
+* scope code scanning to shipped code and patch x/net and x/text ([#87](https://github.com/limrun-inc/go-sdk/issues/87)) ([4e7077e](https://github.com/limrun-inc/go-sdk/commit/4e7077ebbda60c03d9e797a521dea70a98df8ddf))
+
 ## [0.20.0](https://github.com/limrun-inc/go-sdk/compare/v0.19.0...v0.20.0) (2026-12-05)
 
 
