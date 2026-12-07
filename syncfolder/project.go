@@ -150,7 +150,7 @@ func findCheckout(start string) (root, gitDir string, err error) {
 	if info.IsDir() {
 		return root, marker, nil
 	}
-	data, err := os.ReadFile(marker)
+	data, err := os.ReadFile(marker) // #nosec G304 -- reads the .git file found above the caller's project folder.
 	if err != nil {
 		return "", "", err
 	}
@@ -171,7 +171,7 @@ func resolvePath(base, target string) string {
 
 // readOptional returns an empty string for a missing file, which Git also treats as empty.
 func readOptional(name string) (string, error) {
-	data, err := os.ReadFile(name)
+	data, err := os.ReadFile(name) // #nosec G304 -- reads Git metadata of the caller's project checkout.
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	}

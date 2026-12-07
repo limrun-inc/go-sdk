@@ -289,7 +289,7 @@ var errPatchTooLarge = errors.New("xdelta3: patch exceeds the size limit")
 // partial file is removed and the result is -1 so callers fall back to a full
 // upload cheaply. A negative maxBytes disables the limit.
 func EncodePatch(ctx context.Context, basisPath, targetPath, output string, maxBytes int64) (int64, error) {
-	basis, err := os.Open(basisPath)
+	basis, err := os.Open(basisPath) // #nosec G304 -- basis file comes from the sync's own basis cache.
 	if err != nil {
 		return 0, err
 	}
@@ -298,12 +298,12 @@ func EncodePatch(ctx context.Context, basisPath, targetPath, output string, maxB
 	if err != nil {
 		return 0, err
 	}
-	target, err := os.Open(targetPath)
+	target, err := os.Open(targetPath) // #nosec G304 -- target is a file from the local folder being synced.
 	if err != nil {
 		return 0, err
 	}
 	defer target.Close()
-	out, err := os.Create(output)
+	out, err := os.Create(output) // #nosec G304 -- output is a patch file in the sync's private temp folder.
 	if err != nil {
 		return 0, err
 	}

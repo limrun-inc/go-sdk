@@ -291,7 +291,7 @@ func ReconstructSeedFromLocalFiles(ctx context.Context, opts ReconstructSeedOpti
 	if opts.OnProgress != nil {
 		opts.OnProgress(0, result.TotalDownloadBytes)
 	}
-	if err = os.MkdirAll(filepath.Dir(opts.OutputPath), 0755); err != nil {
+	if err = os.MkdirAll(filepath.Dir(opts.OutputPath), 0755); err != nil { // #nosec G301 -- creates the parent folder of the caller's chosen output path.
 		return result, err
 	}
 	out, err := os.CreateTemp(filepath.Dir(opts.OutputPath), ".reconstruct-*")
@@ -448,12 +448,12 @@ func BootstrapAndroidBasisCache(ctx context.Context, apkPath, basisDir string, o
 		return err
 	}
 	if known[hash] {
-		in, e := os.Open(apkPath)
+		in, e := os.Open(apkPath) // #nosec G304 -- reads the local APK the caller asked to sync.
 		if e != nil {
 			return e
 		}
 		defer in.Close()
-		out, e := os.Create(basis)
+		out, e := os.Create(basis) // #nosec G304 -- basis path is the APK's name inside the basis cache folder.
 		if e != nil {
 			return e
 		}
@@ -486,7 +486,7 @@ func BootstrapAndroidBasisCache(ctx context.Context, apkPath, basisDir string, o
 		return err
 	}
 	defer res.Body.Close()
-	out, err := os.Create(basis)
+	out, err := os.Create(basis) // #nosec G304 -- basis path is the APK's name inside the basis cache folder.
 	if err != nil {
 		return err
 	}

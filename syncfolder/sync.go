@@ -4,7 +4,7 @@ package syncfolder
 import (
 	"compress/gzip"
 	"context"
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- hashes local paths into cache names, not for security.
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -101,7 +101,7 @@ func BasisCache(local, override string) (key, dir string, err error) {
 	if err != nil {
 		return "", "", err
 	}
-	hash := sha1.Sum([]byte(absolute))
+	hash := sha1.Sum([]byte(absolute)) // #nosec G401 -- short hash of the folder path names its cache, not for security.
 	key = "limsync-cache-" + filepath.Base(absolute) + "-" + hex.EncodeToString(hash[:4])
 	dir = override
 	if dir == "" {
@@ -110,7 +110,7 @@ func BasisCache(local, override string) (key, dir string, err error) {
 	return
 }
 func hashFile(name string) (string, error) {
-	f, err := os.Open(name)
+	f, err := os.Open(name) // #nosec G304 -- hashes a synced local file or its basis cache copy.
 	if err != nil {
 		return "", err
 	}
@@ -513,7 +513,7 @@ func cachePut(root string, f entry) error {
 		return err
 	}
 	defer source.Close()
-	output, err := os.Create(dst)
+	output, err := os.Create(dst) // #nosec G304 -- dst is the cache path of a file from the local walk.
 	if err != nil {
 		return err
 	}
