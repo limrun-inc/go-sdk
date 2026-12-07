@@ -93,7 +93,7 @@ grants include both runtime control and lifecycle management. See the
 
 ## Requirements
 
-This library requires Go 1.25+.
+This library requires Go 1.26+.
 
 For production builds, use a currently supported Go release with the latest security patches.
 
