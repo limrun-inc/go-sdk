@@ -3,19 +3,9 @@
   "version": 1,
   "ignores": [
     {
-      "pathPatterns": [
-        "**/test/**",
-        "**/tests/**",
-        "**/__tests__/**",
-        "**/testdata/**",
-        "**/fixtures/**",
-        "**/__fixtures__/**",
-        "**/examples/**",
-        "**/*.test.*",
-        "**/*.spec.*",
-        "**/*_test.go"
-      ],
-      "reason": "Tests, test fixtures, and examples are outside the production Code Security alert scope. Suppress matching current and future findings as requested by the repository owner."
+      "ruleIds": ["npm.no-ignore-scripts", "G204", "G304", "G306"],
+      "pathPatterns": ["**/examples/**"],
+      "reason": "Example apps are not part of the shipped SDK. Naming the rules that fire there keeps secret detection on for examples."
     }
   ]
 }
