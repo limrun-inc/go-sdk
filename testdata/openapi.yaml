@@ -2667,10 +2667,7 @@ components:
               type: string
               default: 4c15g
               enum:
-                - 4c11g
                 - 4c15g
-                - 6c23g
-                - 6c31g
             clues:
               type: array
               items:
