@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.21.2](https://github.com/limrun-inc/go-sdk/compare/v0.21.1...v0.21.2) (2026-12-09)
+
+
+### Features
+
+* name an Xcode instance at create ([#84](https://github.com/limrun-inc/go-sdk/issues/84)) ([0aa699c](https://github.com/limrun-inc/go-sdk/commit/0aa699cf9c3aaf9b0c461dffae9e97c45600c1e0))
+* Windows instances ([#83](https://github.com/limrun-inc/go-sdk/issues/83)) ([3f849cb](https://github.com/limrun-inc/go-sdk/commit/3f849cb039f5deb4fccdbb4b2ba8fdafc49f56db))
+
+
+### Chores
+
+* release 0.21.2 ([#100](https://github.com/limrun-inc/go-sdk/issues/100)) ([85819c4](https://github.com/limrun-inc/go-sdk/commit/85819c492af04ec1f850fb5810d2fb7a4f6e5e07))
+
+
+### Documentation
+
+* add a cover image to the README ([#78](https://github.com/limrun-inc/go-sdk/issues/78)) ([ee92ece](https://github.com/limrun-inc/go-sdk/commit/ee92ece337b71211a0fa672c167cf27e7d1ce499))
+
 ## [0.21.1](https://github.com/limrun-inc/go-sdk/compare/v0.21.0...v0.21.1) (2026-12-07)
 
 
