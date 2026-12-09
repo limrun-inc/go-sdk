@@ -29,6 +29,9 @@ const (
 	NetworkLog ArtifactKind = "networkLog"
 	// Performance holds an instance's app performance samples, one PerformanceSample per line.
 	Performance ArtifactKind = "performance"
+	// Battery holds an Android instance's battery estimate, one BatterySample per line, counted
+	// from the capture's start. It is saved beside each performance capture on an image with one.
+	Battery ArtifactKind = "battery"
 )
 
 type Artifact struct {
@@ -89,6 +92,57 @@ type PerformanceSample struct {
 	DiskReadBytesPerSecond  *float64            `json:"diskReadBytesPerSecond,omitempty"`
 	DiskWriteBytesPerSecond *float64            `json:"diskWriteBytesPerSecond,omitempty"`
 	TopThreads              []PerformanceThread `json:"topThreads,omitempty"`
+}
+
+// BatterySample is an Android instance's estimated battery use over the second before TS. An
+// emulator draws no battery, so nothing is measured: the instance prices the time each part was in
+// use with the power figures of a reference phone, the way a phone fills its own battery screen.
+// Android's battery accounting prices the screen, camera, audio and video; the instance estimates
+// the CPU by running each thread's work as the phone's scheduler would, Wi-Fi from the bytes moved,
+// and GPS from its time in use.
+type BatterySample struct {
+	// TS is epoch milliseconds, the same clock as LogLine.
+	TS int64 `json:"ts"`
+	// StartedAt is when the estimate started, in epoch milliseconds; the used figures count from
+	// it. In a saved battery capture it is the capture's start, so the figures count from zero.
+	StartedAt int64 `json:"startedAt"`
+	// Device names the reference phone, such as "Pixel 7".
+	Device                string  `json:"device"`
+	CapacityMilliampHours float64 `json:"capacityMilliampHours"`
+	// DrawMilliamps is the average current over the second, the sum of Parts.
+	DrawMilliamps     float64 `json:"drawMilliamps"`
+	UsedMilliampHours float64 `json:"usedMilliampHours"`
+	// UsedPercent is UsedMilliampHours as a share of the capacity.
+	UsedPercent float64 `json:"usedPercent"`
+	// Parts is each part's draw in milliamps, such as "screen", "cpu", "wifi" and "idle", what the
+	// phone draws just by being on. Parts that drew nothing are left out, and "cpu" is absent on a
+	// host whose CPU speed has not been measured.
+	Parts map[string]float64 `json:"parts"`
+	// CPUOverloadPercent is the share of the second's CPU work the reference phone could not have
+	// done in that time, so the phone would have fallen behind. Absent when the phone keeps up.
+	CPUOverloadPercent *float64 `json:"cpuOverloadPercent,omitempty"`
+	// OnCharger reports a charger set through dumpsys battery, so the second used no battery.
+	OnCharger bool `json:"onCharger,omitempty"`
+	// Apps lists every app that has used battery since StartedAt, the most used first.
+	Apps []BatteryApp `json:"apps"`
+}
+
+// BatteryApp is one app's share of a BatterySample. An app is one UID, so packages that share a
+// UID share one entry. The device's baseline and the system's own work belong to no app, so the
+// apps never add up to the device.
+type BatteryApp struct {
+	UID      int      `json:"uid"`
+	Packages []string `json:"packages"`
+	// Foreground reports whether the app was on screen at the sample.
+	Foreground bool `json:"foreground"`
+	// DrawMilliamps is the app's average current over the second, the sum of Parts.
+	DrawMilliamps     float64 `json:"drawMilliamps"`
+	UsedMilliampHours float64 `json:"usedMilliampHours"`
+	UsedPercent       float64 `json:"usedPercent"`
+	// BackgroundMilliampHours is the part of UsedMilliampHours used while the app was not on screen.
+	BackgroundMilliampHours float64 `json:"backgroundMilliampHours"`
+	// Parts uses the BatterySample part names, without "idle".
+	Parts map[string]float64 `json:"parts"`
 }
 
 type StreamLostError struct{ Cause error }
