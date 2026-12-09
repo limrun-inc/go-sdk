@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.22.0](https://github.com/limrun-inc/go-sdk/compare/v0.21.2...v0.22.0) (2026-12-09)
+
+
+### Features
+
+* **android:** stream the battery estimate and list saved battery captures ([#94](https://github.com/limrun-inc/go-sdk/issues/94)) ([892f317](https://github.com/limrun-inc/go-sdk/commit/892f3170090eac2fcda74f58ada67bc906b5c650))
+
+
+### Bug Fixes
+
+* offer Windows instances in one size, 4c15g ([#98](https://github.com/limrun-inc/go-sdk/issues/98)) ([98d81ff](https://github.com/limrun-inc/go-sdk/commit/98d81ff92581370e7fd4b9e4e9dc2efd849c498c))
+
 ## [0.21.2](https://github.com/limrun-inc/go-sdk/compare/v0.21.1...v0.21.2) (2026-12-09)
 
 
