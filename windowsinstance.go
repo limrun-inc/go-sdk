@@ -339,7 +339,7 @@ type WindowsInstanceNewParamsSpec struct {
 	// belongs to a jurisdiction when its name starts with the jurisdiction prefix. A
 	// region preference pointing outside the jurisdiction is ignored.
 	//
-	// Any of "us", "eu", "as".
+	// Any of "us", "eu".
 	Jurisdiction string `json:"jurisdiction,omitzero"`
 	paramObj
 }
@@ -357,7 +357,7 @@ func init() {
 		"size", "4c11g", "4c15g", "6c23g", "6c31g",
 	)
 	apijson.RegisterFieldValidator[WindowsInstanceNewParamsSpec](
-		"jurisdiction", "us", "eu", "as",
+		"jurisdiction", "us", "eu",
 	)
 }
 

@@ -307,7 +307,7 @@ type XcodeInstanceNewParamsSpec struct {
 	// e.g. "eu-north1" is in "eu". A region preference pointing outside the
 	// jurisdiction is ignored.
 	//
-	// Any of "us", "eu", "as".
+	// Any of "us", "eu".
 	Jurisdiction string `json:"jurisdiction,omitzero"`
 	paramObj
 }
@@ -328,7 +328,7 @@ func (r *XcodeInstanceNewParamsSpec) UnmarshalJSON(data []byte) error {
 
 func init() {
 	apijson.RegisterFieldValidator[XcodeInstanceNewParamsSpec](
-		"jurisdiction", "us", "eu", "as",
+		"jurisdiction", "us", "eu",
 	)
 }
 
