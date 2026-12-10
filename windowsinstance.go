@@ -305,11 +305,6 @@ type WindowsInstanceNewParamsSpec struct {
 	// Inline instance role. Omit for the organization's compatibility default.
 	Role WindowsInstanceNewParamsSpecRole `json:"role,omitzero"`
 
-	// The guest's size, named for its vCPUs and GiB of memory: 4c15g is 4 vCPUs and
-	// 15 GiB, the one size Windows offers for now. Omit for 4c15g.
-	//
-	// Any of "4c15g".
-	Size string `json:"size,omitzero"`
 	// Maximum runtime regardless of activity. Omit to use the organization default
 	// for this platform. Set to "0" to disable the hard timeout.
 	HardTimeout param.Opt[string] `json:"hardTimeout,omitzero" format:"duration"`
@@ -353,9 +348,6 @@ func (r *WindowsInstanceNewParamsSpec) UnmarshalJSON(data []byte) error {
 }
 
 func init() {
-	apijson.RegisterFieldValidator[WindowsInstanceNewParamsSpec](
-		"size", "4c15g",
-	)
 	apijson.RegisterFieldValidator[WindowsInstanceNewParamsSpec](
 		"jurisdiction", "us", "eu", "as",
 	)
