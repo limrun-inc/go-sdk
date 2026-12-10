@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.23.0](https://github.com/limrun-inc/go-sdk/compare/v0.22.0...v0.23.0) (2026-12-10)
+
+
+### Features
+
+* document the foldable Android model ([#99](https://github.com/limrun-inc/go-sdk/issues/99)) ([1cb6c86](https://github.com/limrun-inc/go-sdk/commit/1cb6c8696db27473a48aa05c56f9c9aa0b469324))
+* **ios:** sample an app's call stacks and report its memory ([#42](https://github.com/limrun-inc/go-sdk/issues/42)) ([049ba37](https://github.com/limrun-inc/go-sdk/commit/049ba3747c6a04edb8adc9d8da7c598cf907d274))
+
+
+### Bug Fixes
+
+* leave a Windows guest's size to the API, as for a Mac ([#103](https://github.com/limrun-inc/go-sdk/issues/103)) ([62777b5](https://github.com/limrun-inc/go-sdk/commit/62777b5aa5325c26b225dbc50f6af760b8aaee16))
+
+
+### Documentation
+
+* the foldable Android model runs Android 14 to 17 ([#105](https://github.com/limrun-inc/go-sdk/issues/105)) ([9efcf3a](https://github.com/limrun-inc/go-sdk/commit/9efcf3a397e7ea6a3fe6af281ad0f95387915259))
+
 ## [0.22.0](https://github.com/limrun-inc/go-sdk/compare/v0.21.2...v0.22.0) (2026-12-09)
 
 
