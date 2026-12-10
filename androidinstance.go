@@ -318,7 +318,7 @@ type AndroidInstanceNewParamsSpec struct {
 	// Inline instance role. Omit for the organization's compatibility default.
 	Role AndroidInstanceNewParamsSpecRole `json:"role,omitzero"`
 	// The Android device model. Default is phone. foldable is a book-style foldable
-	// whose inner screen folds to a smaller cover screen; it runs Android 15.
+	// whose inner screen folds to a smaller cover screen; it runs Android 14 to 17.
 	//
 	// Any of "phone", "tablet", "foldable".
 	Model param.Opt[string] `json:"model,omitzero"`
