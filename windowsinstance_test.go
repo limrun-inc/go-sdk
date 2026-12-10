@@ -47,7 +47,6 @@ func TestWindowsInstanceNewWithOptionalParams(t *testing.T) {
 			Role: limrun.WindowsInstanceNewParamsSpecRole{
 				Permissions: []string{"string"},
 			},
-			Size: "4c15g",
 		},
 	})
 	if err != nil {
@@ -181,7 +180,7 @@ func TestWindowsInstanceRoutes(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Error(err)
 			}
-			if string(body["metadata"]) != `{"labels":{"env":"test"}}` || string(body["spec"]) != `{"size":"4c15g","inactivityTimeout":"5m","jurisdiction":"eu"}` {
+			if string(body["metadata"]) != `{"labels":{"env":"test"}}` || string(body["spec"]) != `{"inactivityTimeout":"5m","jurisdiction":"eu"}` {
 				t.Errorf("create body=%v", body)
 			}
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/windows_instances":
@@ -225,7 +224,7 @@ func TestWindowsInstanceRoutes(t *testing.T) {
 		Wait:          limrun.Bool(true),
 		ReuseIfExists: limrun.Bool(true),
 		Metadata:      limrun.WindowsInstanceNewParamsMetadata{Labels: map[string]string{"env": "test"}},
-		Spec:          limrun.WindowsInstanceNewParamsSpec{Size: "4c15g", InactivityTimeout: limrun.String("5m"), Jurisdiction: "eu"},
+		Spec:          limrun.WindowsInstanceNewParamsSpec{InactivityTimeout: limrun.String("5m"), Jurisdiction: "eu"},
 	})
 	if err != nil {
 		t.Fatal(err)
