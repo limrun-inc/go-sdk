@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.0](https://github.com/limrun-inc/go-sdk/compare/v0.24.0...v0.25.0) (2026-12-11)
+
+
+### Features
+
+* **windows:** native UI Automation keys for Windows elements ([#111](https://github.com/limrun-inc/go-sdk/issues/111)) ([6ca48cf](https://github.com/limrun-inc/go-sdk/commit/6ca48cf29cf66876511dba7dfe61308db5db3a32))
+
 ## [0.24.0](https://github.com/limrun-inc/go-sdk/compare/v0.23.0...v0.24.0) (2026-12-11)
 
 
