@@ -107,8 +107,7 @@ type SimulatorConnection struct {
 
 // SimulatorConnection returns a booted simulator's URLs and token. Pass APIURL
 // and Token to ios.NewClient to drive the simulator as an iOS instance, or
-// stream EndpointWebSocketURL into RemoteControl from @limrun/ui. The instance
-// starts the simulator's stream on the first connection.
+// stream EndpointWebSocketURL into RemoteControl from @limrun/ui.
 func (c *Client) SimulatorConnection(udid string) (SimulatorConnection, error) {
 	u, err := url.Parse(c.http.URL)
 	if err != nil {
