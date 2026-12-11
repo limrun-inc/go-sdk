@@ -12,8 +12,7 @@ import (
 )
 
 // Simulator is an iOS simulator booted inside the instance, with xcrun simctl,
-// Xcode or Simulator.app. RemoteControl from @limrun/ui streams it from
-// SimulatorStreamURL.
+// Xcode or Simulator.app. SimulatorConnection reaches it as an iOS instance.
 type Simulator struct {
 	UDID string `json:"udid"`
 	// Name is the device's name, as xcrun simctl list shows it.
@@ -97,27 +96,37 @@ func (c *Client) OnSimulatorsChange(fn func([]Simulator)) func() {
 	}
 }
 
-// SimulatorStreamURL returns the URL RemoteControl from @limrun/ui streams a
-// booted simulator from, with this instance's token. The instance starts the
-// stream on the first connection.
-func (c *Client) SimulatorStreamURL(udid string) (string, error) {
+// SimulatorConnection is a booted simulator's URLs and token, the fields an iOS
+// instance's status gives.
+type SimulatorConnection struct {
+	APIURL               string
+	EndpointWebSocketURL string
+	// Token is the macOS instance's token, which needs full control.
+	Token string
+}
+
+// SimulatorConnection returns a booted simulator's URLs and token. Pass APIURL
+// and Token to ios.NewClient to drive the simulator as an iOS instance, or
+// stream EndpointWebSocketURL into RemoteControl from @limrun/ui. The instance
+// starts the simulator's stream on the first connection.
+func (c *Client) SimulatorConnection(udid string) (SimulatorConnection, error) {
 	u, err := url.Parse(c.http.URL)
 	if err != nil {
-		return "", err
+		return SimulatorConnection{}, err
 	}
+	u.Path = strings.TrimRight(u.Path, "/") + "/simulators/" + udid
+	u.RawPath, u.RawQuery, u.Fragment = "", "", ""
+	api := u.String()
 	switch u.Scheme {
 	case "http":
 		u.Scheme = "ws"
 	case "https":
 		u.Scheme = "wss"
 	default:
-		return "", fmt.Errorf("unsupported apiUrl protocol for streaming: %s", u.Scheme)
+		return SimulatorConnection{}, fmt.Errorf("unsupported apiUrl protocol for streaming: %s", u.Scheme)
 	}
-	u.Path = strings.TrimRight(u.Path, "/") + "/simulators/" + udid + "/signaling"
-	u.RawPath = ""
-	u.RawQuery = ""
-	u.Fragment = ""
-	return u.String(), nil
+	u.Path += "/signaling"
+	return SimulatorConnection{APIURL: api, EndpointWebSocketURL: u.String(), Token: c.http.Token}, nil
 }
 
 // simulatorsChanged takes a simulatorsChanged message from signaling.

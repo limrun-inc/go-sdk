@@ -71,8 +71,9 @@ func TestSimulators(t *testing.T) {
 	if err != nil || len(listed) != 1 || listed[0].Name != "iPhone 17 Pro" {
 		t.Fatalf("ListSimulators = %+v, %v", listed, err)
 	}
-	stream, err := c.SimulatorStreamURL("A1B2")
-	if err != nil || stream != strings.Replace(srv.URL, "http://", "ws://", 1)+"/simulators/A1B2/signaling" {
-		t.Fatalf("SimulatorStreamURL = %q, %v", stream, err)
+	conn, err := c.SimulatorConnection("A1B2")
+	if err != nil || conn.APIURL != srv.URL+"/simulators/A1B2" ||
+		conn.EndpointWebSocketURL != strings.Replace(srv.URL, "http://", "ws://", 1)+"/simulators/A1B2/signaling" {
+		t.Fatalf("SimulatorConnection = %+v, %v", conn, err)
 	}
 }
