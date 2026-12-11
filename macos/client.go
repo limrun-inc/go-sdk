@@ -733,8 +733,8 @@ type FocusedElement = accessibility.Focused[ElementTreeNode]
 type TapElementOptions = accessibility.TapOptions
 
 // elements sends the element commands macOS and Windows instances share.
-func (c *Client) elements() accessibility.Client[ElementTreeNode] {
-	return accessibility.Client[ElementTreeNode]{Call: c.call}
+func (c *Client) elements() accessibility.Client[ElementTreeNode, AccessibilitySelector] {
+	return accessibility.Client[ElementTreeNode, AccessibilitySelector]{Call: c.call}
 }
 
 // ElementTree returns the accessibility hierarchy of the frontmost app as the
