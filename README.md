@@ -34,7 +34,7 @@ Or to pin the version:
 <!-- x-release-please-start-version -->
 
 ```sh
-go get -u 'github.com/limrun-inc/go-sdk@v0.23.0'
+go get -u 'github.com/limrun-inc/go-sdk@v0.24.0'
 ```
 
 <!-- x-release-please-end -->
@@ -154,8 +154,13 @@ operations defined in the `build` package. `MacosInstances.CreateClient` returns
 a client from the `macos` package that runs shell commands, syncs folders and
 moves files in and out of the guest, enables SSH, forwards ports into the guest,
 and drives its screen. `WindowsInstances.CreateClient` returns a client from the
-`windows` package that drives the screen, installs, launches and stops apps, and
-runs PowerShell or cmd commands in the guest.
+`windows` package that runs PowerShell or cmd commands, syncs folders and moves
+files in and out of the guest, enables SSH, forwards ports into the guest,
+drives the screen, reads and acts on its elements through UI Automation with the
+macOS client's selectors and element methods, and installs, launches and stops
+apps. Windows guest paths
+are absolute, such as `C:\work\app`, or relative to the logged-on user's profile
+folder, such as `~\app`.
 
 Android screen recordings include speaker audio by default. Pass
 `&android.RecordingOptions{Audio: limrun.BoolPtr(false)}` for silent video.

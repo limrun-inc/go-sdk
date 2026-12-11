@@ -1,6 +1,14 @@
-// Package windows works inside a running Windows instance: it drives the
-// screen with the mouse and keyboard, lists, installs, launches and stops apps,
-// runs commands in PowerShell or cmd, and trusts CA certificates.
+// Package windows works inside a running Windows instance: it runs commands in
+// PowerShell or cmd, syncs folders and moves files in and out of the guest,
+// forwards local ports into the guest, drives the screen with the mouse and
+// keyboard, reads and acts on the screen's elements through UI Automation,
+// lists, installs, launches and stops apps, and trusts CA certificates.
+//
+// Guest paths are absolute, such as C:\work\app, or relative to the logged-on
+// user's profile folder, such as ~\app or app. The guest answers a path that
+// starts with \ or /, or names a drive without a folder such as D:app, with an
+// error: such a path depends on a current drive or folder the instance does not
+// share with the user.
 //
 // Commands go over the instance's signaling WebSocket, as on macOS, which
 // NewClient opens and keeps open, reconnecting when it drops. Close it when
@@ -18,10 +26,51 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/limrun-inc/go-sdk/build"
 	"github.com/limrun-inc/go-sdk/internal/control"
 	"github.com/limrun-inc/go-sdk/internal/direct"
+	"github.com/limrun-inc/go-sdk/internal/guestapi"
+	"github.com/limrun-inc/go-sdk/internal/pull"
+	"github.com/limrun-inc/go-sdk/tunnel"
+	"github.com/limrun-inc/go-sdk/websocket/ios"
 )
+
+// RunOptions sets the working directory, environment and timeout of Run. Cwd
+// is absolute, or relative to the profile folder, and defaults to the profile
+// folder. Env entries have the form KEY=VALUE.
+type RunOptions = build.RunOptions
+
+// SyncOptions configures Sync. Destination defaults to the local folder's name
+// in the profile folder.
+type SyncOptions = guestapi.SyncOptions
+
+// SyncResult is the outcome of Sync's first sync.
+type SyncResult = guestapi.SyncResult
+
+// PullResult is the local file or folder Pull wrote.
+type PullResult = pull.Result
+
+// FileEntry is a file or folder ListFiles found.
+type FileEntry = guestapi.FileEntry
+
+// SSHAccess tells where the guest's SSH server can be reached once EnableSSH
+// returns.
+type SSHAccess = guestapi.SSHAccess
+
+// PortForwardOptions configures StartPortForward. Host is the local address to
+// listen on and defaults to 127.0.0.1. The tunnel runs in multiplexed mode
+// unless Mode says otherwise, and uses the client's WebSocket dialer unless
+// WebSocketDialer is set.
+type PortForwardOptions = guestapi.PortForwardOptions
+
+// CommandError is a command the instance rejected, the same type as on macOS
+// and iOS. Match it with errors.As. The element commands set Code to
+// element_not_found, ambiguous_selector, no_focused_element, no_usable_frame,
+// invalid_request, unavailable, action_failed or, for AXWaitForElement,
+// timeout; unavailable also answers while a UAC prompt or the lock screen
+// holds the screen, where UI Automation cannot reach.
+type CommandError = ios.CommandError
 
 // Point is a position on the screen, in pixels of Screenshot, from the
 // top-left corner.
@@ -174,7 +223,10 @@ type ConnectionState = control.State
 
 // Client works inside a running Windows instance.
 type Client struct {
+	daemon *build.DaemonClient
 	http   direct.Client
+	dialer *websocket.Dialer
+	log    func(level, message string)
 	signal *control.Client
 
 	keepAliveOnce    sync.Once
@@ -182,16 +234,22 @@ type Client struct {
 }
 
 // NewClient connects to a Windows instance with its API URL and token: it
-// opens the instance's signaling WebSocket, which carries the screen and app
-// commands. The options build.WithHTTPClient and build.WithWebSocketDialer
-// apply as for the macOS client.
+// opens the instance's signaling WebSocket, which carries the screen, app and
+// SSH commands. Options such as build.WithHTTPClient,
+// build.WithWebSocketDialer and build.WithExecutionOptions (for Run's output
+// writers) apply as for the macOS client.
 func NewClient(apiURL, token string, opts ...build.Option) (*Client, error) {
 	apiURL = strings.TrimRight(apiURL, "/")
 	var o build.ExecOptions
 	for _, f := range opts {
 		f(&o)
 	}
-	c := &Client{http: direct.Client{URL: apiURL, Token: token, HTTPClient: o.HTTPClient}}
+	c := &Client{
+		daemon: build.NewDaemonClient(apiURL, token, opts...),
+		http:   direct.Client{URL: apiURL, Token: token, HTTPClient: o.HTTPClient},
+		dialer: o.WebSocketDialer,
+		log:    o.Log,
+	}
 	endpoint, err := control.URL(apiURL, token, "signaling")
 	if err != nil {
 		return nil, err
@@ -377,6 +435,72 @@ func (c *Client) Exec(ctx context.Context, command string, opts *ExecOptions) (*
 	return &out, nil
 }
 
+// Run runs a PowerShell command line as the logged-on user, with that user's
+// administrator rights. Output goes to the writers set with
+// build.WithExecutionOptions as it comes; Wait returns the exit code. Kill
+// ends the command and everything it started.
+func (c *Client) Run(ctx context.Context, commandLine string, opts *RunOptions) (*build.Process, error) {
+	return c.daemon.Run(ctx, commandLine, opts)
+}
+
+// EnableSSH turns on the guest's OpenSSH server and lets publicKey (one
+// OpenSSH public key line) log in as the logged-on user. Password logins stay
+// off. Reach the server with StartPortForward(ctx, localPort, access.Port, nil).
+func (c *Client) EnableSSH(ctx context.Context, publicKey string) (*SSHAccess, error) {
+	var access SSHAccess
+	if err := c.call(ctx, "enableSsh", map[string]string{"publicKey": publicKey}, &access, 0); err != nil {
+		return nil, err
+	}
+	return &access, nil
+}
+
+// StartPortForward accepts TCP connections on localPort (on 127.0.0.1 unless
+// opts.Host is set) and carries each one to remotePort inside the guest. A
+// localPort of 0 picks a free port; read it from the tunnel's Address.
+func (c *Client) StartPortForward(ctx context.Context, localPort, remotePort int, opts *PortForwardOptions) (*tunnel.TCP, error) {
+	return c.guest().StartPortForward(ctx, localPort, remotePort, opts)
+}
+
+// Sync uploads a local folder into the guest, sending only what changed since
+// the last sync to the same destination. Files removed locally are removed
+// from the destination too; files created in the guest folder are left alone,
+// and a synced file deleted in the guest is sent again. The destination must
+// be a folder of its own, not the profile folder or a drive's root.
+func (c *Client) Sync(ctx context.Context, localPath string, opts *SyncOptions) (*SyncResult, error) {
+	return c.guest().Sync(ctx, localPath, opts)
+}
+
+// PushFile uploads a local file to remotePath in the guest, creating its
+// parent folders and replacing a file already there, and returns the file's
+// absolute guest path.
+func (c *Client) PushFile(ctx context.Context, localPath, remotePath string) (string, error) {
+	return c.guest().PushFile(ctx, localPath, remotePath)
+}
+
+// Pull downloads a guest file or folder to localPath. A folder arrives as a
+// tar and is unpacked into the folder localPath, merging with what is there.
+// When localPath is an existing folder, the file or folder is written inside
+// it under remotePath's last name.
+func (c *Client) Pull(ctx context.Context, remotePath, localPath string) (*PullResult, error) {
+	return c.guest().Pull(ctx, remotePath, localPath)
+}
+
+// ListFiles lists a guest folder, the profile folder when path is empty.
+// Links are not followed.
+func (c *Client) ListFiles(ctx context.Context, path string) ([]FileEntry, error) {
+	return c.guest().ListFiles(ctx, path)
+}
+
+// DeleteFile deletes a guest file, or a folder with everything in it.
+func (c *Client) DeleteFile(ctx context.Context, path string) error {
+	return c.guest().DeleteFile(ctx, path)
+}
+
+// guest calls the guest routes macOS and Windows instances serve alike.
+func (c *Client) guest() guestapi.Client {
+	return guestapi.Client{HTTP: c.http, Dialer: c.dialer, Log: c.log, Paths: guestapi.Windows}
+}
+
 // AddCACertificate trusts a PEM-encoded CA certificate machine-wide in the
 // guest, for example the CA of an intercepting proxy you record traffic with,
 // for as long as the instance runs. Adding a certificate the guest already
@@ -398,6 +522,10 @@ const (
 func (c *Client) call(ctx context.Context, kind string, params, out any, timeout time.Duration) error {
 	data, err := c.signal.Call(ctx, kind, params, timeout)
 	if err != nil {
+		var rejected *control.CommandError
+		if errors.As(err, &rejected) {
+			return &CommandError{Message: rejected.Message, Code: rejected.Code, Written: rejected.Written}
+		}
 		return err
 	}
 	if out != nil {
