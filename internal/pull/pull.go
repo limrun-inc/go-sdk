@@ -42,6 +42,12 @@ type Result struct {
 // Target returns the local path a pull of remote into local writes to: local,
 // or remote's base name inside local when local is an existing folder.
 func Target(remote, local string) (string, error) {
+	return TargetNamed(path.Base(strings.TrimRight(remote, "/")), remote, local)
+}
+
+// TargetNamed is Target for a remote whose base name the caller read, as a
+// guest whose paths take other separators needs.
+func TargetNamed(name, remote, local string) (string, error) {
 	if local == "" {
 		return "", errors.New("the local path must not be empty")
 	}
@@ -53,8 +59,7 @@ func Target(remote, local string) (string, error) {
 	if err != nil || !info.IsDir() {
 		return target, nil
 	}
-	name := path.Base(strings.TrimRight(remote, "/"))
-	if name == "." || name == ".." || name == "/" || name == "~" || !filepath.IsLocal(name) {
+	if name == "" || name == "." || name == ".." || name == "/" || name == "~" || !filepath.IsLocal(name) {
 		return "", fmt.Errorf("%s is a folder and %q has no name to put inside it; pass the local path to write to", target, remote)
 	}
 	return filepath.Join(target, name), nil

@@ -16,18 +16,19 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/limrun-inc/go-sdk/build"
+	"github.com/limrun-inc/go-sdk/internal/accessibility"
 	"github.com/limrun-inc/go-sdk/internal/applog"
 	"github.com/limrun-inc/go-sdk/internal/control"
 	"github.com/limrun-inc/go-sdk/internal/daemonsnapshot"
 	"github.com/limrun-inc/go-sdk/internal/direct"
 	"github.com/limrun-inc/go-sdk/internal/egress"
+	"github.com/limrun-inc/go-sdk/internal/guestapi"
 	"github.com/limrun-inc/go-sdk/session"
 	"github.com/limrun-inc/go-sdk/tunnel"
 	"github.com/limrun-inc/go-sdk/websocket/ios"
@@ -64,22 +65,13 @@ const (
 
 // SSHAccess tells where the guest's SSH server can be reached once EnableSSH
 // returns.
-type SSHAccess struct {
-	// User is the guest account the key logs in as.
-	User string `json:"user"`
-	// Port is the guest port sshd listens on; forward a local port to it with
-	// StartPortForward.
-	Port int `json:"port"`
-}
+type SSHAccess = guestapi.SSHAccess
 
 // PortForwardOptions configures StartPortForward. Host is the local address to
 // listen on and defaults to 127.0.0.1. The tunnel runs in multiplexed mode
 // unless Mode says otherwise, and uses the client's WebSocket dialer unless
 // WebSocketDialer is set.
-type PortForwardOptions struct {
-	Host string
-	tunnel.TCPOptions
-}
+type PortForwardOptions = guestapi.PortForwardOptions
 
 // TapOptions configures Tap. Button defaults to the left button.
 type TapOptions struct {
@@ -448,47 +440,14 @@ func (c *Client) restoreOverSignaling(ctx context.Context, params snapshotReques
 // DerivePortForwardURL returns the WebSocket URL that carries TCP connections
 // to remotePort inside the guest.
 func DerivePortForwardURL(apiURL string, remotePort int) (string, error) {
-	u, err := url.Parse(apiURL)
-	if err != nil {
-		return "", err
-	}
-	switch u.Scheme {
-	case "http":
-		u.Scheme = "ws"
-	case "https":
-		u.Scheme = "wss"
-	default:
-		return "", fmt.Errorf("unsupported apiUrl protocol for port forwarding: %s", u.Scheme)
-	}
-	u.Path = strings.TrimRight(u.Path, "/") + "/port-forward"
-	u.RawPath = ""
-	u.RawQuery = url.Values{"port": []string{strconv.Itoa(remotePort)}}.Encode()
-	u.Fragment = ""
-	return u.String(), nil
+	return guestapi.PortForwardURL(apiURL, remotePort)
 }
 
 // StartPortForward accepts TCP connections on localPort (on 127.0.0.1 unless
 // opts.Host is set) and carries each one to remotePort inside the guest. A
 // localPort of 0 picks a free port; read it from the tunnel's Address.
 func (c *Client) StartPortForward(ctx context.Context, localPort, remotePort int, opts *PortForwardOptions) (*tunnel.TCP, error) {
-	if err := tunnel.AssertPort(remotePort, "remotePort", 1, 65535); err != nil {
-		return nil, err
-	}
-	var o PortForwardOptions
-	if opts != nil {
-		o = *opts
-	}
-	if o.Mode == "" {
-		o.Mode = "multiplexed"
-	}
-	if o.WebSocketDialer == nil {
-		o.WebSocketDialer = c.dialer
-	}
-	remote, err := DerivePortForwardURL(c.http.URL, remotePort)
-	if err != nil {
-		return nil, err
-	}
-	return tunnel.StartTCP(ctx, remote, c.http.Token, o.Host, localPort, o.TCPOptions)
+	return c.guest().StartPortForward(ctx, localPort, remotePort, opts)
 }
 
 // TunnelOptions configures StartTunnel. As on iOS and Android, HTTP and HTTPS
@@ -753,60 +712,29 @@ type ElementTreeNode struct {
 	Truncated bool `json:"truncated,omitempty"`
 }
 
-// ElementTreeOptions configures ElementTree, ElementTreeNodes and ReadElementTree.
-type ElementTreeOptions struct {
-	// VisibleOnly skips children whose nonempty frames lie outside the
-	// display. Full-tree reads only.
-	VisibleOnly bool
-	// WaitForIdleTimeout waits up to this long, at most 30 seconds, for the
-	// screen to settle before answering: until two reads in a row match and the
-	// screen stops animating. ElementTreeRead.Idle says whether it settled.
-	WaitForIdleTimeout time.Duration
-}
+// ElementTreeOptions configures ElementTree, ElementTreeNodes and
+// ReadElementTree: VisibleOnly skips children whose nonempty frames lie
+// outside the display (full-tree reads only), and WaitForIdleTimeout waits up
+// to 30 seconds for the screen to settle before answering.
+type ElementTreeOptions = accessibility.TreeOptions
 
-// ElementTreeRead is an element tree and whether the screen settled.
-type ElementTreeRead struct {
-	Tree []ElementTreeNode
-	// Idle says whether the screen settled in time; nil unless
-	// WaitForIdleTimeout was set.
-	Idle *bool
-}
+// ElementTreeRead is an element tree and whether the screen settled; Idle is
+// nil unless WaitForIdleTimeout was set.
+type ElementTreeRead = accessibility.TreeRead[ElementTreeNode]
 
-// FocusedElement is where typed text would go.
-type FocusedElement struct {
-	// Element is the element with keyboard focus, without its children, or nil
-	// when none has it.
-	Element *ElementTreeNode
-}
+// FocusedElement is where typed text would go: Element is the element with
+// keyboard focus, without its children, or nil when none has it.
+type FocusedElement = accessibility.Focused[ElementTreeNode]
 
-// TapElementOptions configures TapElement.
-type TapElementOptions struct {
-	// Activate is "click", the default, to scroll the element into view when
-	// possible and click its center with the mouse, or "ax" to press it through
-	// Accessibility (AXPress) without moving the mouse.
-	Activate string
-	// Timeout defaults to 90 seconds; scrolling an element into view on a busy
-	// screen can take a while.
-	Timeout time.Duration
-}
+// TapElementOptions configures TapElement. Activate is "click", the default,
+// to scroll the element into view when possible and click its center with the
+// mouse, or "ax" to press it through Accessibility (AXPress) without moving
+// the mouse. Timeout defaults to 90 seconds.
+type TapElementOptions = accessibility.TapOptions
 
-func elementTreeParams(point *AccessibilityPoint, opts []ElementTreeOptions) (map[string]any, time.Duration) {
-	params := map[string]any{}
-	if point != nil {
-		params["point"] = point
-	}
-	var o ElementTreeOptions
-	if len(opts) > 0 {
-		o = opts[0]
-	}
-	if o.VisibleOnly {
-		params["visibleOnly"] = true
-	}
-	if o.WaitForIdleTimeout > 0 {
-		params["waitForIdleTimeoutMs"] = o.WaitForIdleTimeout.Milliseconds()
-	}
-	// The idle wait runs on the server before it answers, so the request waits for it too.
-	return params, elementTreeTimeout + o.WaitForIdleTimeout
+// elements sends the element commands macOS and Windows instances share.
+func (c *Client) elements() accessibility.Client[ElementTreeNode] {
+	return accessibility.Client[ElementTreeNode]{Call: c.call}
 }
 
 // ElementTree returns the accessibility hierarchy of the frontmost app as the
@@ -814,11 +742,8 @@ func elementTreeParams(point *AccessibilityPoint, opts []ElementTreeOptions) (ma
 // front of the app first. Pass a non-nil point to get the element there, with
 // its children.
 func (c *Client) ElementTree(ctx context.Context, point *AccessibilityPoint, opts ...ElementTreeOptions) (string, error) {
-	read, err := c.readElementTree(ctx, point, opts)
-	if err != nil {
-		return "", err
-	}
-	return read.JSON, nil
+	raw, _, err := c.elements().Tree(ctx, point, opts)
+	return raw, err
 }
 
 // ElementTreeNodes returns the parsed accessibility hierarchy; see ElementTree.
@@ -833,106 +758,36 @@ func (c *Client) ElementTreeNodes(ctx context.Context, point *AccessibilityPoint
 // ReadElementTree returns the parsed accessibility hierarchy and whether the
 // screen settled; see ElementTree.
 func (c *Client) ReadElementTree(ctx context.Context, point *AccessibilityPoint, opts ...ElementTreeOptions) (*ElementTreeRead, error) {
-	raw, err := c.readElementTree(ctx, point, opts)
-	if err != nil {
-		return nil, err
-	}
-	read := &ElementTreeRead{Idle: raw.Idle}
-	if raw.JSON != "" {
-		if err := json.Unmarshal([]byte(raw.JSON), &read.Tree); err != nil {
-			return nil, fmt.Errorf("parse element tree: %w", err)
-		}
-	}
-	return read, nil
-}
-
-type elementTreeReply struct {
-	JSON string `json:"json"`
-	Idle *bool  `json:"idle"`
-}
-
-func (c *Client) readElementTree(ctx context.Context, point *AccessibilityPoint, opts []ElementTreeOptions) (*elementTreeReply, error) {
-	params, timeout := elementTreeParams(point, opts)
-	var out elementTreeReply
-	if err := c.call(ctx, "elementTree", params, &out, timeout); err != nil {
-		return nil, err
-	}
-	return &out, nil
+	return c.elements().ReadTree(ctx, point, opts)
 }
 
 // FocusedElement returns the element with keyboard focus.
 func (c *Client) FocusedElement(ctx context.Context) (*FocusedElement, error) {
-	var out struct {
-		JSON *string `json:"json"`
-	}
-	if err := c.call(ctx, "focusedElement", map[string]any{}, &out, 0); err != nil {
-		return nil, err
-	}
-	focus := &FocusedElement{}
-	if out.JSON != nil {
-		if err := json.Unmarshal([]byte(*out.JSON), &focus.Element); err != nil {
-			return nil, fmt.Errorf("parse focused element: %w", err)
-		}
-	}
-	return focus, nil
+	return c.elements().Focused(ctx)
 }
 
 // TapElement activates the element the selector matches: by default with a
 // click at its center, after scrolling it into view.
 func (c *Client) TapElement(ctx context.Context, selector AccessibilitySelector, opts ...TapElementOptions) (*TapElementResult, error) {
-	var o TapElementOptions
-	if len(opts) > 0 {
-		o = opts[0]
-	}
-	timeout := o.Timeout
-	if timeout == 0 {
-		timeout = tapElementTimeout
-	}
-	params := map[string]any{"selector": selector}
-	if o.Activate != "" {
-		params["activate"] = o.Activate
-	}
-	var out struct {
-		Method       string `json:"method"`
-		ElementLabel string `json:"elementLabel"`
-		ElementType  string `json:"elementType"`
-	}
-	if err := c.call(ctx, "tapElement", params, &out, timeout); err != nil {
-		return nil, err
-	}
-	return &TapElementResult{Method: out.Method, ElementLabel: out.ElementLabel, ElementType: out.ElementType}, nil
+	return c.elements().Tap(ctx, selector, opts)
 }
 
 // IncrementElement increments a slider or stepper through Accessibility
 // (AXIncrement).
 func (c *Client) IncrementElement(ctx context.Context, selector AccessibilitySelector) (*ElementResult, error) {
-	return c.elementCommand(ctx, "incrementElement", map[string]any{"selector": selector})
+	return c.elements().Step(ctx, "incrementElement", selector)
 }
 
 // DecrementElement decrements a slider or stepper through Accessibility
 // (AXDecrement).
 func (c *Client) DecrementElement(ctx context.Context, selector AccessibilitySelector) (*ElementResult, error) {
-	return c.elementCommand(ctx, "decrementElement", map[string]any{"selector": selector})
+	return c.elements().Step(ctx, "decrementElement", selector)
 }
 
 // SetElementValue sets an element's AXValue directly, without key events.
 // Without a selector it targets the focused element.
 func (c *Client) SetElementValue(ctx context.Context, text string, selectors ...AccessibilitySelector) (*ElementResult, error) {
-	params := map[string]any{"text": text}
-	if len(selectors) > 0 {
-		params["selector"] = selectors[0]
-	}
-	return c.elementCommand(ctx, "setElementValue", params)
-}
-
-func (c *Client) elementCommand(ctx context.Context, kind string, params map[string]any) (*ElementResult, error) {
-	var out struct {
-		ElementLabel string `json:"elementLabel"`
-	}
-	if err := c.call(ctx, kind, params, &out, 0); err != nil {
-		return nil, err
-	}
-	return &ElementResult{ElementLabel: out.ElementLabel}, nil
+	return c.elements().SetValue(ctx, text, selectors)
 }
 
 // AXActionName is one of Apple's standard Accessibility actions, by the
@@ -974,47 +829,26 @@ const (
 )
 
 // TextRange is a span of an element's text, in UTF-16 code units as
-// JavaScript and NSString count them, that AXFindText found.
-type TextRange struct {
-	Location int `json:"location"`
-	Length   int `json:"length"`
-	// Frame is where the text is on the screen; nil when the app does not
-	// report it.
-	Frame *Rect `json:"frame,omitempty"`
-}
+// JavaScript and NSString count them, that AXFindText found. Frame is where
+// the text is on the screen; nil when the app does not report it.
+type TextRange = accessibility.TextRange
 
-// AXFindTextOptions configures AXFindText.
-type AXFindTextOptions struct {
-	// IgnoreCase matches text regardless of case.
-	IgnoreCase bool
-}
+// AXFindTextOptions configures AXFindText: IgnoreCase matches text regardless
+// of case.
+type AXFindTextOptions = accessibility.FindTextOptions
 
-// AXMenuOptions configures AXSelectMenuItem and AXListMenuItems.
-type AXMenuOptions struct {
-	// BundleID picks the running app whose menu bar to use; empty means the
-	// frontmost app.
-	BundleID string
-}
+// AXMenuOptions configures AXSelectMenuItem and AXListMenuItems: BundleID
+// picks the running app whose menu bar to use; empty means the frontmost app.
+type AXMenuOptions = accessibility.MenuOptions
 
 // MenuItem is an item of an app's menu bar, as AXListMenuItems returns it.
-type MenuItem struct {
-	Title   string `json:"title"`
-	Enabled bool   `json:"enabled"`
-	// Shortcut is the item's key equivalent, such as ⌘⇧E; empty when it has
-	// none.
-	Shortcut string `json:"shortcut,omitempty"`
-	// Checked says a toggle item shows a checkmark.
-	Checked  bool       `json:"checked,omitempty"`
-	Children []MenuItem `json:"children"`
-}
+// Shortcut is the item's key equivalent, such as ⌘⇧E, and Checked says a
+// toggle item shows a checkmark.
+type MenuItem = accessibility.MenuItem
 
-// MenuSelection is the menu item AXSelectMenuItem pressed.
-type MenuSelection struct {
-	// Path holds the titles as the app spells them.
-	Path []string `json:"path"`
-	// Shortcut is the item's key equivalent; empty when it has none.
-	Shortcut string `json:"shortcut,omitempty"`
-}
+// MenuSelection is the menu item AXSelectMenuItem pressed: Path holds the
+// titles as the app spells them.
+type MenuSelection = accessibility.MenuSelection
 
 // AXWaitForElementOptions configures AXWaitForElement: Gone waits until no
 // element matches instead of until one does, and Timeout, at most 60 seconds,
@@ -1033,7 +867,7 @@ func (c *Client) AXAction(ctx context.Context, selector AccessibilitySelector, a
 	if !axActionNames[action] {
 		return nil, fmt.Errorf("%q is not a standard Accessibility action; use AXCustom for an app's own actions", action)
 	}
-	return c.axElement(ctx, string(action), &selector, nil)
+	return c.elements().Act(ctx, string(action), &selector, nil)
 }
 
 // AXPress presses a button, menu item, checkbox or other control.
@@ -1098,68 +932,60 @@ func (c *Client) AXShowDefaultUI(ctx context.Context, selector AccessibilitySele
 // AXCustom performs an action the app defines, by the name the element's
 // Actions lists it under, such as "Archive".
 func (c *Client) AXCustom(ctx context.Context, selector AccessibilitySelector, name string) (*ElementTreeNode, error) {
-	return c.axElement(ctx, "custom", &selector, map[string]any{"name": name})
+	return c.elements().Act(ctx, "custom", &selector, map[string]any{"name": name})
 }
 
 // AXFocus gives the element keyboard focus.
 func (c *Client) AXFocus(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
-	return c.axElement(ctx, "focus", &selector, nil)
+	return c.elements().Act(ctx, "focus", &selector, nil)
 }
 
 // AXSelect selects or deselects the element, such as a row of a table or an
 // outline, or a tab.
 func (c *Client) AXSelect(ctx context.Context, selector AccessibilitySelector, selected bool) (*ElementTreeNode, error) {
-	return c.axElement(ctx, "select", &selector, map[string]any{"selected": selected})
+	return c.elements().Act(ctx, "select", &selector, map[string]any{"selected": selected})
 }
 
 // AXExpand opens a disclosure triangle, an outline row or a combo box.
 func (c *Client) AXExpand(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
-	return c.axElement(ctx, "expand", &selector, nil)
+	return c.elements().Act(ctx, "expand", &selector, nil)
 }
 
 // AXCollapse closes a disclosure triangle, an outline row or a combo box.
 func (c *Client) AXCollapse(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
-	return c.axElement(ctx, "collapse", &selector, nil)
+	return c.elements().Act(ctx, "collapse", &selector, nil)
 }
 
 // AXSelectText selects length UTF-16 code units of a text element's text from
 // location, as a TextRange from AXFindText gives them. A nil selector targets
 // the focused element.
 func (c *Client) AXSelectText(ctx context.Context, selector *AccessibilitySelector, location, length int) (*ElementTreeNode, error) {
-	return c.axElement(ctx, "selectText", selector, map[string]any{"location": location, "length": length})
+	return c.elements().Act(ctx, "selectText", selector, map[string]any{"location": location, "length": length})
 }
 
 // AXReplaceText replaces a text element's selected text with text, or inserts
 // it at the insertion point, without key events. A nil selector targets the
 // focused element.
 func (c *Client) AXReplaceText(ctx context.Context, selector *AccessibilitySelector, text string) (*ElementTreeNode, error) {
-	return c.axElement(ctx, "replaceText", selector, map[string]any{"text": text})
+	return c.elements().Act(ctx, "replaceText", selector, map[string]any{"text": text})
 }
 
 // AXSetFrame moves and resizes a window to frame.
 func (c *Client) AXSetFrame(ctx context.Context, selector AccessibilitySelector, frame Rect) (*ElementTreeNode, error) {
-	return c.axElement(ctx, "setFrame", &selector, map[string]any{"frame": frame})
+	return c.elements().Act(ctx, "setFrame", &selector, map[string]any{"frame": frame})
 }
 
 // AXSetWindowState minimizes a window, makes it full screen, or returns it to
 // normal.
 func (c *Client) AXSetWindowState(ctx context.Context, selector AccessibilitySelector, state WindowState) (*ElementTreeNode, error) {
-	return c.axElement(ctx, "setWindowState", &selector, map[string]any{"state": state})
+	return c.elements().Act(ctx, "setWindowState", &selector, map[string]any{"state": state})
 }
 
 // AXFindText returns every occurrence, up to 100, of text in a text element's
 // value, with its frame on the screen when the app reports one. A nil
 // selector searches the focused element.
 func (c *Client) AXFindText(ctx context.Context, selector *AccessibilitySelector, text string, opts ...AXFindTextOptions) ([]TextRange, error) {
-	params := map[string]any{"text": text}
-	if len(opts) > 0 && opts[0].IgnoreCase {
-		params["ignoreCase"] = true
-	}
-	out, err := c.axPerform(ctx, "findText", selector, params, 0)
-	if err != nil {
-		return nil, err
-	}
-	return out.Ranges, nil
+	return c.elements().FindText(ctx, selector, text, opts)
 }
 
 // AXSelectMenuItem presses the item at path in the menu bar, such as
@@ -1168,21 +994,13 @@ func (c *Client) AXFindText(ctx context.Context, selector *AccessibilitySelector
 // title fails with the element_not_found code and a message that lists the
 // titles at that level; a disabled item fails with action_failed.
 func (c *Client) AXSelectMenuItem(ctx context.Context, path []string, opts ...AXMenuOptions) (*MenuSelection, error) {
-	out, err := c.axPerform(ctx, "selectMenuItem", nil, menuParams(path, opts), 0)
-	if err != nil {
-		return nil, err
-	}
-	return &MenuSelection{Path: out.Path, Shortcut: out.Shortcut}, nil
+	return c.elements().SelectMenuItem(ctx, path, opts)
 }
 
 // AXListMenuItems returns the menu items under path, or the whole menu bar
 // when path is empty. Separators are left out.
 func (c *Client) AXListMenuItems(ctx context.Context, path []string, opts ...AXMenuOptions) ([]MenuItem, error) {
-	out, err := c.axPerform(ctx, "listMenuItems", nil, menuParams(path, opts), 0)
-	if err != nil {
-		return nil, err
-	}
-	return out.Menu, nil
+	return c.elements().ListMenuItems(ctx, path, opts)
 }
 
 // AXWaitForElement waits until an element matches the selector and returns
@@ -1190,69 +1008,7 @@ func (c *Client) AXListMenuItems(ctx context.Context, path []string, opts ...AXM
 // matches and returns nil. The instance checks every 250 milliseconds;
 // running out of time fails with the timeout code.
 func (c *Client) AXWaitForElement(ctx context.Context, selector AccessibilitySelector, opts ...AXWaitForElementOptions) (*ElementTreeNode, error) {
-	var o AXWaitForElementOptions
-	if len(opts) > 0 {
-		o = opts[0]
-	}
-	if o.Timeout == 0 {
-		o.Timeout = ios.AXWaitForElementDefaultTimeout
-	}
-	params := map[string]any{"timeoutMs": o.Timeout.Milliseconds()}
-	if o.Gone {
-		params["gone"] = true
-	}
-	// The wait runs on the instance before it answers, so the request waits for it too.
-	out, err := c.axPerform(ctx, "waitForElement", &selector, params, elementTreeTimeout+o.Timeout)
-	if err != nil {
-		return nil, err
-	}
-	return out.Element, nil
-}
-
-func menuParams(path []string, opts []AXMenuOptions) map[string]any {
-	params := map[string]any{}
-	if len(path) > 0 {
-		params["path"] = path
-	}
-	if len(opts) > 0 && opts[0].BundleID != "" {
-		params["bundleId"] = opts[0].BundleID
-	}
-	return params
-}
-
-// axPerformReply is the reply to an axPerform command; which fields are set
-// depends on the action.
-type axPerformReply struct {
-	Element  *ElementTreeNode `json:"element"`
-	Ranges   []TextRange      `json:"ranges"`
-	Path     []string         `json:"path"`
-	Shortcut string           `json:"shortcut"`
-	Menu     []MenuItem       `json:"menu"`
-}
-
-// axPerform sends the instance's one Accessibility command, which every AX
-// method goes through.
-func (c *Client) axPerform(ctx context.Context, action string, selector *AccessibilitySelector, params map[string]any, timeout time.Duration) (*axPerformReply, error) {
-	if params == nil {
-		params = map[string]any{}
-	}
-	params["action"] = action
-	if selector != nil {
-		params["selector"] = selector
-	}
-	var out axPerformReply
-	if err := c.call(ctx, "axPerform", params, &out, timeout); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-func (c *Client) axElement(ctx context.Context, action string, selector *AccessibilitySelector, params map[string]any) (*ElementTreeNode, error) {
-	out, err := c.axPerform(ctx, action, selector, params, 0)
-	if err != nil {
-		return nil, err
-	}
-	return out.Element, nil
+	return c.elements().WaitForElement(ctx, selector, opts)
 }
 
 // PersistOption persists a capture to Limrun's bucket after it stops; a nil
@@ -1583,10 +1339,6 @@ const (
 	acceptAuthDialogTimeout = 60 * time.Second
 	// The instance applies all of SetPermissions' changes in one pass.
 	setPermissionsTimeout = 60 * time.Second
-	// elementTreeTimeout is before any idle wait, as on iOS.
-	elementTreeTimeout = 30 * time.Second
-	// The server scrolls the element into view first, as on iOS.
-	tapElementTimeout = 90 * time.Second
 )
 
 // call sends a command on the signaling WebSocket and decodes its reply into out.
