@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.0](https://github.com/limrun-inc/go-sdk/compare/v0.23.0...v0.24.0) (2026-12-11)
+
+
+### Features
+
+* **windows:** run, files, folder sync, port forwarding, SSH and element commands in the Windows client ([#107](https://github.com/limrun-inc/go-sdk/issues/107)) ([ad2f2a8](https://github.com/limrun-inc/go-sdk/commit/ad2f2a84f2e73f4964fd61dfee08485f397c2e24))
+
 ## [0.23.0](https://github.com/limrun-inc/go-sdk/compare/v0.22.0...v0.23.0) (2026-12-10)
 
 
