@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -31,7 +32,17 @@ type simulatorWatch struct {
 	known     bool
 	list      []Simulator
 	next      int
-	listeners map[int]func([]Simulator)
+	listeners map[int]chan []Simulator
+}
+
+// offer hands list to a listener, replacing one it has not taken yet, so a slow
+// listener skips to the latest list. The caller holds the watch's lock.
+func offer(updates chan []Simulator, list []Simulator) {
+	select {
+	case <-updates:
+	default:
+	}
+	updates <- slices.Clone(list)
 }
 
 // ListSimulators returns the iOS simulators booted or booting inside the
@@ -47,24 +58,42 @@ func (c *Client) ListSimulators(ctx context.Context) ([]Simulator, error) {
 // OnSimulatorsChange calls fn with the simulators booted inside the instance:
 // once the instance reports them, and again whenever a simulator boots or shuts
 // down. It returns a function that stops it. It needs a full-control token.
+//
+// fn runs on a goroutine of its own, one call at a time and in order, with a
+// copy of the list it may keep. A slow fn skips to the latest list, and one
+// that panics stops only its own updates.
 func (c *Client) OnSimulatorsChange(fn func([]Simulator)) func() {
+	updates := make(chan []Simulator, 1)
 	w := &c.simulators
 	w.mu.Lock()
 	if w.listeners == nil {
-		w.listeners = map[int]func([]Simulator){}
+		w.listeners = map[int]chan []Simulator{}
 	}
 	id := w.next
 	w.next++
-	w.listeners[id] = fn
-	known, list := w.known, w.list
-	w.mu.Unlock()
-	if known {
-		fn(list)
+	w.listeners[id] = updates
+	if w.known {
+		offer(updates, w.list)
 	}
+	w.mu.Unlock()
+	go func() {
+		defer func() {
+			if r := recover(); r != nil && c.log != nil {
+				c.log("error", fmt.Sprintf("OnSimulatorsChange callback panicked: %v", r))
+			}
+		}()
+		for list := range updates {
+			fn(list)
+		}
+	}()
+	var once sync.Once
 	return func() {
-		w.mu.Lock()
-		delete(w.listeners, id)
-		w.mu.Unlock()
+		once.Do(func() {
+			w.mu.Lock()
+			delete(w.listeners, id)
+			close(updates)
+			w.mu.Unlock()
+		})
 	}
 }
 
@@ -101,13 +130,9 @@ func (c *Client) simulatorsChanged(data json.RawMessage) {
 	}
 	w := &c.simulators
 	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.known, w.list = true, msg.Simulators
-	listeners := make([]func([]Simulator), 0, len(w.listeners))
-	for _, fn := range w.listeners {
-		listeners = append(listeners, fn)
-	}
-	w.mu.Unlock()
-	for _, fn := range listeners {
-		fn(msg.Simulators)
+	for _, updates := range w.listeners {
+		offer(updates, w.list)
 	}
 }
