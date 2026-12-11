@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +27,7 @@ import (
 	"github.com/limrun-inc/go-sdk/internal/daemonsnapshot"
 	"github.com/limrun-inc/go-sdk/internal/direct"
 	"github.com/limrun-inc/go-sdk/internal/egress"
+	"github.com/limrun-inc/go-sdk/internal/guestapi"
 	"github.com/limrun-inc/go-sdk/session"
 	"github.com/limrun-inc/go-sdk/tunnel"
 	"github.com/limrun-inc/go-sdk/websocket/ios"
@@ -64,22 +64,13 @@ const (
 
 // SSHAccess tells where the guest's SSH server can be reached once EnableSSH
 // returns.
-type SSHAccess struct {
-	// User is the guest account the key logs in as.
-	User string `json:"user"`
-	// Port is the guest port sshd listens on; forward a local port to it with
-	// StartPortForward.
-	Port int `json:"port"`
-}
+type SSHAccess = guestapi.SSHAccess
 
 // PortForwardOptions configures StartPortForward. Host is the local address to
 // listen on and defaults to 127.0.0.1. The tunnel runs in multiplexed mode
 // unless Mode says otherwise, and uses the client's WebSocket dialer unless
 // WebSocketDialer is set.
-type PortForwardOptions struct {
-	Host string
-	tunnel.TCPOptions
-}
+type PortForwardOptions = guestapi.PortForwardOptions
 
 // TapOptions configures Tap. Button defaults to the left button.
 type TapOptions struct {
@@ -448,47 +439,14 @@ func (c *Client) restoreOverSignaling(ctx context.Context, params snapshotReques
 // DerivePortForwardURL returns the WebSocket URL that carries TCP connections
 // to remotePort inside the guest.
 func DerivePortForwardURL(apiURL string, remotePort int) (string, error) {
-	u, err := url.Parse(apiURL)
-	if err != nil {
-		return "", err
-	}
-	switch u.Scheme {
-	case "http":
-		u.Scheme = "ws"
-	case "https":
-		u.Scheme = "wss"
-	default:
-		return "", fmt.Errorf("unsupported apiUrl protocol for port forwarding: %s", u.Scheme)
-	}
-	u.Path = strings.TrimRight(u.Path, "/") + "/port-forward"
-	u.RawPath = ""
-	u.RawQuery = url.Values{"port": []string{strconv.Itoa(remotePort)}}.Encode()
-	u.Fragment = ""
-	return u.String(), nil
+	return guestapi.PortForwardURL(apiURL, remotePort)
 }
 
 // StartPortForward accepts TCP connections on localPort (on 127.0.0.1 unless
 // opts.Host is set) and carries each one to remotePort inside the guest. A
 // localPort of 0 picks a free port; read it from the tunnel's Address.
 func (c *Client) StartPortForward(ctx context.Context, localPort, remotePort int, opts *PortForwardOptions) (*tunnel.TCP, error) {
-	if err := tunnel.AssertPort(remotePort, "remotePort", 1, 65535); err != nil {
-		return nil, err
-	}
-	var o PortForwardOptions
-	if opts != nil {
-		o = *opts
-	}
-	if o.Mode == "" {
-		o.Mode = "multiplexed"
-	}
-	if o.WebSocketDialer == nil {
-		o.WebSocketDialer = c.dialer
-	}
-	remote, err := DerivePortForwardURL(c.http.URL, remotePort)
-	if err != nil {
-		return nil, err
-	}
-	return tunnel.StartTCP(ctx, remote, c.http.Token, o.Host, localPort, o.TCPOptions)
+	return c.guest().StartPortForward(ctx, localPort, remotePort, opts)
 }
 
 // TunnelOptions configures StartTunnel. As on iOS and Android, HTTP and HTTPS

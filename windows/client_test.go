@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	limrun "github.com/limrun-inc/go-sdk"
+	"github.com/limrun-inc/go-sdk/build"
 	"github.com/limrun-inc/go-sdk/windows"
 )
 
@@ -70,6 +73,14 @@ func guest(t *testing.T) (srv *httptest.Server, requests func() []recorded, sign
 		reqs = append(reqs, recorded{r.Method, r.URL.RequestURI(), r.Header.Get("Authorization"), r.Header.Get("Content-Type"), body})
 		mu.Unlock()
 		switch r.URL.Path {
+		case "/exec":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"execId":"run-1"}`))
+		case "/exec/run-1/events":
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("id: 0\nevent: command\ndata: Get-Date\n\n" +
+				"id: 1\nevent: stdout\ndata: Friday\n\n" +
+				"id: 2\nevent: exitCode\ndata: 0\n\n"))
 		case "/agent/exec":
 			if m, _ := body.(map[string]any); m["command"] == "fail" {
 				http.Error(w, "agent: no_session: no user is logged on", http.StatusBadGateway)
@@ -104,6 +115,12 @@ func reply(msg map[string]any) map[string]any {
 			`{"bundleId":"C:\\Program Files\\Example\\example.exe","name":"Example","installType":"user","pid":4242}]`
 	case "launchApp":
 		result["bundleId"], result["pid"], result["launched"] = `C:\Windows\System32\notepad.exe`, 42, true
+	case "enableSsh":
+		result["user"], result["port"] = "limrun", 22
+	case "terminateApp":
+		if msg["bundleId"] == "busy" {
+			result["error"], result["code"] = "the guest agent is busy", "unavailable"
+		}
 	case "appInstallation":
 		result["url"] = msg["url"]
 		if !strings.HasSuffix(msg["url"].(string), ".msi") {
@@ -284,4 +301,114 @@ func TestCreateClientNeedsToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = c.Close()
+}
+
+func TestRunStreamsTheCommand(t *testing.T) {
+	srv, requests, _ := guest(t)
+	ctx := context.Background()
+	var stdout bytes.Buffer
+	c, err := windows.NewClient(srv.URL, "control", build.WithExecutionOptions(build.ExecOptions{Stdout: &stdout}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	timeout := float64(30)
+	proc, err := c.Run(ctx, "Get-Date", &windows.RunOptions{Cwd: `C:\work`, Env: []string{"A=b"}, TimeoutSeconds: &timeout})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := proc.Wait(ctx)
+	if err != nil || result.ExitCode != 0 || stdout.String() != "Friday" {
+		t.Fatalf("result = %+v, %v, stdout = %q", result, err, stdout.String())
+	}
+	run := requests()[0]
+	want := map[string]any{"command": "run", "commandLine": "Get-Date", "cwd": `C:\work`, "env": []any{"A=b"}, "timeoutSeconds": float64(30)}
+	if run.Path != "/exec" || run.Auth != "Bearer control" || !reflect.DeepEqual(run.Body, want) {
+		t.Errorf("run request = %+v", run)
+	}
+}
+
+func TestCommandErrorsCarryTheirCode(t *testing.T) {
+	srv, _, _ := guest(t)
+	err := connect(t, srv.URL).TerminateApp(context.Background(), "busy")
+	var rejected *windows.CommandError
+	if !errors.As(err, &rejected) || rejected.Code != "unavailable" || rejected.Message != "the guest agent is busy" {
+		t.Errorf("err = %#v", err)
+	}
+}
+
+func TestSSHThroughAPortForward(t *testing.T) {
+	type handshake struct{ path, port, mode, auth string }
+	seen := make(chan handshake, 1)
+	upgrader := websocket.Upgrader{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/signaling" {
+			ws, err := upgrader.Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer ws.Close()
+			for {
+				var msg map[string]any
+				if err := ws.ReadJSON(&msg); err != nil {
+					return
+				}
+				out := reply(msg)
+				out["id"] = msg["id"]
+				if err := ws.WriteJSON(out); err != nil {
+					return
+				}
+			}
+		}
+		seen <- handshake{r.URL.Path, r.URL.Query().Get("port"), r.URL.Query().Get("mode"), r.Header.Get("Authorization")}
+		ws, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer ws.Close()
+		for {
+			kind, data, err := ws.ReadMessage()
+			if err != nil {
+				return
+			}
+			// Multiplexed frames are a 4-byte connection id and the payload; echo
+			// data frames back on the same connection.
+			if kind == websocket.BinaryMessage && len(data) > 4 {
+				if err := ws.WriteMessage(websocket.BinaryMessage, data); err != nil {
+					return
+				}
+			}
+		}
+	}))
+	defer srv.Close()
+
+	ctx := context.Background()
+	c := connect(t, srv.URL)
+	access, err := c.EnableSSH(ctx, "ssh-ed25519 AAAA test")
+	if err != nil || *access != (windows.SSHAccess{User: "limrun", Port: 22}) {
+		t.Fatalf("EnableSSH = %+v, %v", access, err)
+	}
+	tun, err := c.StartPortForward(ctx, 0, access.Port, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tun.Close()
+	if h := <-seen; h != (handshake{"/port-forward", "22", "multiplexed", "Bearer control"}) {
+		t.Errorf("handshake = %+v", h)
+	}
+	conn, err := net.Dial("tcp", tun.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.Write([]byte("SSH-2.0")); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 7)
+	if _, err := io.ReadFull(conn, buf); err != nil || string(buf) != "SSH-2.0" {
+		t.Errorf("echo = %q, %v", buf, err)
+	}
+	if _, err := c.StartPortForward(ctx, 0, 0, nil); err == nil {
+		t.Error("remote port 0 must fail")
+	}
 }
