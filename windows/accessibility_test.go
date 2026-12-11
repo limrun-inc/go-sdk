@@ -15,20 +15,21 @@ import (
 // notepadTree is a Windows instance's elementTree reply for Notepad, maximized,
 // in the shape the instance writes it: every node carries children, empty or
 // not.
-const notepadTree = `[{"role":"Window","type":"Window","role_description":"window","title":"Untitled - Notepad","AXLabel":"Untitled - Notepad","className":"Notepad","maximized":true,"enabled":true,"pid":4140,"actions":["raise","setWindowState","setFrame"],"frame":{"x":0,"y":0,"width":1280,"height":760},"AXFrame":"{{0.0, 0.0}, {1280.0, 760.0}}","truncated":true,"children":[` +
-	`{"role":"Document","type":"Document","role_description":"document","AXValue":"hello","AXLabel":"Text Editor","AXUniqueId":"15","className":"Edit","enabled":true,"focused":true,"pid":4140,"actions":["setValue"],"frame":{"x":8,"y":51,"width":1264,"height":680},"AXFrame":"{{8.0, 51.0}, {1264.0, 680.0}}","children":[]},` +
-	`{"role":"CheckBox","type":"CheckBox","role_description":"check box","AXValue":"mixed","AXLabel":"Word Wrap","enabled":true,"pid":4140,"actions":["press"],"frame":{"x":10,"y":30,"width":90,"height":20},"AXFrame":"{{10.0, 30.0}, {90.0, 20.0}}","children":[]},` +
-	`{"role":"Slider","type":"Slider","subrole":"slider","role_description":"slider","AXValue":24,"AXLabel":"Zoom","shortcut":"Ctrl+Plus","help":"Text size","enabled":true,"pid":4140,"actions":["increment","decrement","setValue"],"frame":{"x":1100,"y":735,"width":120,"height":20},"AXFrame":"{{1100.0, 735.0}, {120.0, 20.0}}","children":[]},` +
-	`{"role":"MenuItem","type":"MenuItem","role_description":"menu item","AXLabel":"Format","expanded":false,"enabled":true,"pid":4140,"actions":["expand","collapse"],"frame":{"x":80,"y":25,"width":50,"height":20},"AXFrame":"{{80.0, 25.0}, {50.0, 20.0}}","children":[]}` +
+const notepadTree = `[{"ControlType":"Window","LocalizedControlType":"window","Name":"Untitled - Notepad","ClassName":"Notepad","WindowVisualState":"Maximized","IsEnabled":true,"ProcessId":4140,"actions":["raise","setWindowState","setFrame"],"frame":{"x":0,"y":0,"width":1280,"height":760},"truncated":true,"children":[` +
+	`{"ControlType":"Document","LocalizedControlType":"document","Value":"hello","Name":"Text Editor","AutomationId":"15","ClassName":"Edit","IsEnabled":true,"HasKeyboardFocus":true,"ProcessId":4140,"actions":["setValue"],"frame":{"x":8,"y":51,"width":1264,"height":680},"children":[]},` +
+	`{"ControlType":"CheckBox","LocalizedControlType":"check box","ToggleState":"Indeterminate","Name":"Word Wrap","IsEnabled":true,"ProcessId":4140,"actions":["press"],"frame":{"x":10,"y":30,"width":90,"height":20},"children":[]},` +
+	`{"ControlType":"Slider","LocalizedControlType":"slider","AriaRole":"slider","RangeValue":0,"Name":"Zoom","AcceleratorKey":"Ctrl+Plus","HelpText":"Text size","IsEnabled":true,"ProcessId":4140,"actions":["increment","decrement","setValue"],"frame":{"x":1100,"y":735,"width":120,"height":20},"children":[]},` +
+	`{"ControlType":"Edit","LocalizedControlType":"edit","Name":"Password","IsPassword":true,"IsEnabled":true,"ProcessId":4140,"actions":["setValue"],"frame":{"x":200,"y":300,"width":200,"height":24},"children":[]},` +
+	`{"ControlType":"MenuItem","LocalizedControlType":"menu item","Name":"Format","ExpandCollapseState":"Collapsed","IsEnabled":true,"ProcessId":4140,"actions":["expand","collapse"],"frame":{"x":80,"y":25,"width":50,"height":20},"children":[]}` +
 	`]}]`
 
 // notepadWindow is the window as an axPerform reply carries it, without its
 // children.
 var notepadWindow = map[string]any{
-	"role": "Window", "type": "Window", "role_description": "window", "title": "Untitled - Notepad",
-	"AXLabel": "Untitled - Notepad", "className": "Notepad", "enabled": true, "pid": 4140,
+	"ControlType": "Window", "LocalizedControlType": "window", "Name": "Untitled - Notepad",
+	"ClassName": "Notepad", "IsEnabled": true, "ProcessId": 4140, "WindowVisualState": "Normal",
 	"actions": []string{"raise", "setWindowState", "setFrame"}, "children": []any{},
-	"frame": map[string]any{"x": 0, "y": 0, "width": 1280, "height": 760}, "AXFrame": "{{0.0, 0.0}, {1280.0, 760.0}}",
+	"frame": map[string]any{"x": 0, "y": 0, "width": 1280, "height": 760},
 }
 
 // answerElementCommand answers the element commands as a Windows instance does.
@@ -56,8 +57,10 @@ func answerElementCommand(kind string, msg, result map[string]any) {
 		}
 		switch msg["action"] {
 		case "setWindowState":
-			window["maximized"] = msg["state"] == "maximized" || msg["state"] == "fullScreen"
-			window["minimized"] = msg["state"] == "minimized"
+			window["WindowVisualState"] = map[any]string{"maximized": "Maximized", "fullScreen": "Maximized", "minimized": "Minimized"}[msg["state"]]
+			if window["WindowVisualState"] == "" {
+				window["WindowVisualState"] = "Normal"
+			}
 			result["element"] = window
 		case "findText":
 			result["ranges"] = []any{map[string]any{"location": 6, "length": 4, "frame": map[string]any{"x": 60, "y": 55, "width": 32, "height": 15}}}
@@ -116,21 +119,25 @@ func TestElementTreeAndElementCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tree) != 1 || len(tree[0].Children) != 4 {
+	if len(tree) != 1 || len(tree[0].Children) != 5 {
 		t.Fatalf("ElementTreeNodes = %+v", tree)
 	}
 	window := tree[0]
-	if !window.Maximized || window.Minimized || *window.Title != "Untitled - Notepad" || *window.ClassName != "Notepad" || !window.Truncated {
+	if window.WindowVisualState != "Maximized" || window.ControlType != "Window" || *window.Name != "Untitled - Notepad" || *window.ClassName != "Notepad" || !window.Truncated {
 		t.Errorf("window = %+v", window)
 	}
-	editor, check, slider, menu := window.Children[0], window.Children[1], window.Children[2], window.Children[3]
-	if editor.AXValue != "hello" || *editor.AXUniqueID != "15" || !editor.Focused || editor.Frame != (windows.ElementTreeFrame{X: 8, Y: 51, Width: 1264, Height: 680}) {
+	editor, check, slider, password, menu := window.Children[0], window.Children[1], window.Children[2], window.Children[3], window.Children[4]
+	if *editor.Value != "hello" || *editor.AutomationID != "15" || !editor.HasKeyboardFocus || editor.ProcessID != 4140 || editor.Frame != (windows.ElementTreeFrame{X: 8, Y: 51, Width: 1264, Height: 680}) {
 		t.Errorf("editor = %+v", editor)
 	}
-	if check.AXValue != "mixed" || slider.AXValue != float64(24) || *slider.Subrole != "slider" || *slider.Shortcut != "Ctrl+Plus" || *slider.Help != "Text size" {
+	// A slider at its minimum still carries its value.
+	if check.ToggleState != "Indeterminate" || slider.RangeValue == nil || *slider.RangeValue != 0 || *slider.AriaRole != "slider" || *slider.AcceleratorKey != "Ctrl+Plus" || *slider.HelpText != "Text size" {
 		t.Errorf("checkbox and slider = %+v, %+v", check, slider)
 	}
-	if menu.Expanded == nil || *menu.Expanded || editor.Expanded != nil || !reflect.DeepEqual(menu.Actions, []string{"expand", "collapse"}) {
+	if !password.IsPassword || password.Value != nil {
+		t.Errorf("password field = %+v", password)
+	}
+	if menu.ExpandCollapseState != "Collapsed" || editor.ExpandCollapseState != "" || !reflect.DeepEqual(menu.Actions, []string{"expand", "collapse"}) {
 		t.Errorf("menu item = %+v", menu)
 	}
 	// Every key of the instance's nodes survives a round trip.
@@ -149,14 +156,14 @@ func TestElementTreeAndElementCommands(t *testing.T) {
 	if focused, err := c.FocusedElement(ctx); err != nil || focused.Element != nil {
 		t.Errorf("FocusedElement with the desktop focused = %+v, %v", focused, err)
 	}
-	tapped, err := c.TapElement(ctx, windows.AccessibilitySelector{AccessibilityID: "15"})
+	tapped, err := c.TapElement(ctx, windows.Selector{AutomationID: "15"})
 	if err != nil || *tapped != (windows.TapElementResult{Method: "click", ElementLabel: "Text Editor", ElementType: "Document"}) {
 		t.Errorf("TapElement = %+v, %v", tapped, err)
 	}
-	if tapped, err := c.TapElement(ctx, windows.AccessibilitySelector{Label: "Cancel", ElementType: "Button"}, windows.TapElementOptions{Activate: "ax"}); err != nil || tapped.Method != "ax" {
+	if tapped, err := c.TapElement(ctx, windows.Selector{Name: "Cancel", ControlType: "Button"}, windows.TapElementOptions{Activate: "ax"}); err != nil || tapped.Method != "ax" {
 		t.Errorf("TapElement ax = %+v, %v", tapped, err)
 	}
-	if up, err := c.IncrementElement(ctx, windows.AccessibilitySelector{Label: "Zoom"}); err != nil || up.ElementLabel != "Zoom" {
+	if up, err := c.IncrementElement(ctx, windows.Selector{Name: "Zoom"}); err != nil || up.ElementLabel != "Zoom" {
 		t.Errorf("IncrementElement = %+v, %v", up, err)
 	}
 	if _, err := c.SetElementValue(ctx, "typed"); err != nil {
@@ -168,9 +175,9 @@ func TestElementTreeAndElementCommands(t *testing.T) {
 		`{"point":{"x":640,"y":400},"type":"elementTree"}`,
 		`{"type":"elementTree","visibleOnly":true,"waitForIdleTimeoutMs":2000}`,
 		`{"type":"focusedElement"}`,
-		`{"selector":{"accessibilityId":"15"},"type":"tapElement"}`,
-		`{"activate":"ax","selector":{"elementType":"Button","label":"Cancel"},"type":"tapElement"}`,
-		`{"selector":{"label":"Zoom"},"type":"incrementElement"}`,
+		`{"selector":{"AutomationId":"15"},"type":"tapElement"}`,
+		`{"activate":"ax","selector":{"ControlType":"Button","Name":"Cancel"},"type":"tapElement"}`,
+		`{"selector":{"Name":"Zoom"},"type":"incrementElement"}`,
 		`{"text":"typed","type":"setElementValue"}`,
 	}
 	if got := signals(); !reflect.DeepEqual(got, wantSignals) {
@@ -182,7 +189,7 @@ func TestAXActionsOnWindows(t *testing.T) {
 	ctx := context.Background()
 	srv, _, signals := guest(t)
 	c := connect(t, srv.URL)
-	notepad := windows.AccessibilitySelector{TitleContains: "Notepad"}
+	notepad := windows.Selector{ControlType: "Window", NameContains: "Notepad"}
 	type node = *windows.ElementTreeNode
 
 	var wantSignals []string
@@ -191,37 +198,37 @@ func TestAXActionsOnWindows(t *testing.T) {
 		signal    string
 		maximized bool
 	}{
-		{call: func() (node, error) { return c.AXPress(ctx, notepad) }, signal: `{"action":"press","selector":{"titleContains":"Notepad"},"type":"axPerform"}`},
-		{call: func() (node, error) { return c.AXRaise(ctx, notepad) }, signal: `{"action":"raise","selector":{"titleContains":"Notepad"},"type":"axPerform"}`},
-		{call: func() (node, error) { return c.AXShowMenu(ctx, notepad) }, signal: `{"action":"showMenu","selector":{"titleContains":"Notepad"},"type":"axPerform"}`},
-		{call: func() (node, error) { return c.AXExpand(ctx, notepad) }, signal: `{"action":"expand","selector":{"titleContains":"Notepad"},"type":"axPerform"}`},
-		{call: func() (node, error) { return c.AXSelect(ctx, notepad, false) }, signal: `{"action":"select","selected":false,"selector":{"titleContains":"Notepad"},"type":"axPerform"}`},
+		{call: func() (node, error) { return c.AXPress(ctx, notepad) }, signal: `{"action":"press","selector":{"ControlType":"Window","NameContains":"Notepad"},"type":"axPerform"}`},
+		{call: func() (node, error) { return c.AXRaise(ctx, notepad) }, signal: `{"action":"raise","selector":{"ControlType":"Window","NameContains":"Notepad"},"type":"axPerform"}`},
+		{call: func() (node, error) { return c.AXShowMenu(ctx, notepad) }, signal: `{"action":"showMenu","selector":{"ControlType":"Window","NameContains":"Notepad"},"type":"axPerform"}`},
+		{call: func() (node, error) { return c.AXExpand(ctx, notepad) }, signal: `{"action":"expand","selector":{"ControlType":"Window","NameContains":"Notepad"},"type":"axPerform"}`},
+		{call: func() (node, error) { return c.AXSelect(ctx, notepad, false) }, signal: `{"action":"select","selected":false,"selector":{"ControlType":"Window","NameContains":"Notepad"},"type":"axPerform"}`},
 		{call: func() (node, error) { return c.AXSelectText(ctx, nil, 6, 4) }, signal: `{"action":"selectText","length":4,"location":6,"type":"axPerform"}`},
 		{call: func() (node, error) { return c.AXReplaceText(ctx, nil, "FROM") }, signal: `{"action":"replaceText","text":"FROM","type":"axPerform"}`},
 		{
 			call: func() (node, error) {
 				return c.AXSetFrame(ctx, notepad, windows.Rect{X: 50, Y: 50, Width: 700, Height: 500})
 			},
-			signal: `{"action":"setFrame","frame":{"height":500,"width":700,"x":50,"y":50},"selector":{"titleContains":"Notepad"},"type":"axPerform"}`,
+			signal: `{"action":"setFrame","frame":{"height":500,"width":700,"x":50,"y":50},"selector":{"ControlType":"Window","NameContains":"Notepad"},"type":"axPerform"}`,
 		},
 		{
 			call:      func() (node, error) { return c.AXSetWindowState(ctx, notepad, windows.WindowStateMaximized) },
-			signal:    `{"action":"setWindowState","selector":{"titleContains":"Notepad"},"state":"maximized","type":"axPerform"}`,
+			signal:    `{"action":"setWindowState","selector":{"ControlType":"Window","NameContains":"Notepad"},"state":"maximized","type":"axPerform"}`,
 			maximized: true,
 		},
 		{
 			call:      func() (node, error) { return c.AXSetWindowState(ctx, notepad, windows.WindowStateFullScreen) },
-			signal:    `{"action":"setWindowState","selector":{"titleContains":"Notepad"},"state":"fullScreen","type":"axPerform"}`,
+			signal:    `{"action":"setWindowState","selector":{"ControlType":"Window","NameContains":"Notepad"},"state":"fullScreen","type":"axPerform"}`,
 			maximized: true,
 		},
 		{
 			call:   func() (node, error) { return c.AXSetWindowState(ctx, notepad, windows.WindowStateNormal) },
-			signal: `{"action":"setWindowState","selector":{"titleContains":"Notepad"},"state":"normal","type":"axPerform"}`,
+			signal: `{"action":"setWindowState","selector":{"ControlType":"Window","NameContains":"Notepad"},"state":"normal","type":"axPerform"}`,
 		},
-		{call: func() (node, error) { return c.AXWaitForElement(ctx, notepad) }, signal: `{"action":"waitForElement","selector":{"titleContains":"Notepad"},"timeoutMs":10000,"type":"axPerform"}`},
+		{call: func() (node, error) { return c.AXWaitForElement(ctx, notepad) }, signal: `{"action":"waitForElement","selector":{"ControlType":"Window","NameContains":"Notepad"},"timeoutMs":10000,"type":"axPerform"}`},
 	} {
 		got, err := step.call()
-		if err != nil || got == nil || *got.Title != "Untitled - Notepad" || got.Maximized != step.maximized {
+		if err != nil || got == nil || *got.Name != "Untitled - Notepad" || (got.WindowVisualState == "Maximized") != step.maximized {
 			t.Errorf("%s = %+v, %v", step.signal, got, err)
 		}
 		wantSignals = append(wantSignals, step.signal)
@@ -262,7 +269,7 @@ func TestAXActionsOnWindows(t *testing.T) {
 		`{"action":"listMenuItems","bundleId":"C:\\Windows\\System32\\notepad.exe","path":["Format"],"type":"axPerform"}`,
 		`{"action":"listMenuItems","bundleId":"C:\\Windows\\System32\\mspaint.exe","type":"axPerform"}`,
 		`{"action":"selectMenuItem","path":["format","word wrap"],"type":"axPerform"}`,
-		`{"action":"waitForElement","gone":true,"selector":{"titleContains":"Notepad"},"timeoutMs":1000,"type":"axPerform"}`,
+		`{"action":"waitForElement","gone":true,"selector":{"ControlType":"Window","NameContains":"Notepad"},"timeoutMs":1000,"type":"axPerform"}`,
 	)
 	if got := signals(); !reflect.DeepEqual(got, wantSignals) {
 		t.Errorf("signals =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(wantSignals, "\n"))

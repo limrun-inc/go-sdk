@@ -1,7 +1,8 @@
 // Package accessibility implements the element commands macOS and Windows
 // instances answer alike: element trees, the focused element, taps by
 // selector, and the axPerform actions. The macos and windows packages wrap it
-// with their own node type and document what their platform does.
+// with their own node and selector types and document what their platform
+// does.
 package accessibility
 
 import (
@@ -25,8 +26,9 @@ const (
 // its reply into out. A zero timeout is the connection's default.
 type Caller func(ctx context.Context, kind string, params, out any, timeout time.Duration) error
 
-// Client sends the element commands. N is the platform's element tree node.
-type Client[N any] struct {
+// Client sends the element commands. N is the platform's element tree node
+// and S its selector, which the instance receives as JSON.
+type Client[N, S any] struct {
 	Call Caller
 }
 
@@ -111,7 +113,7 @@ type MenuSelection struct {
 
 // Tree returns the element tree as the instance's JSON text and whether the
 // screen settled. A non-nil point reads the element there, with its children.
-func (c Client[N]) Tree(ctx context.Context, point *ios.AccessibilityPoint, opts []TreeOptions) (string, *bool, error) {
+func (c Client[N, S]) Tree(ctx context.Context, point *ios.AccessibilityPoint, opts []TreeOptions) (string, *bool, error) {
 	params := map[string]any{}
 	if point != nil {
 		params["point"] = point
@@ -138,7 +140,7 @@ func (c Client[N]) Tree(ctx context.Context, point *ios.AccessibilityPoint, opts
 }
 
 // ReadTree returns the parsed element tree and whether the screen settled.
-func (c Client[N]) ReadTree(ctx context.Context, point *ios.AccessibilityPoint, opts []TreeOptions) (*TreeRead[N], error) {
+func (c Client[N, S]) ReadTree(ctx context.Context, point *ios.AccessibilityPoint, opts []TreeOptions) (*TreeRead[N], error) {
 	raw, idle, err := c.Tree(ctx, point, opts)
 	if err != nil {
 		return nil, err
@@ -153,7 +155,7 @@ func (c Client[N]) ReadTree(ctx context.Context, point *ios.AccessibilityPoint, 
 }
 
 // Focused returns the element with keyboard focus.
-func (c Client[N]) Focused(ctx context.Context) (*Focused[N], error) {
+func (c Client[N, S]) Focused(ctx context.Context) (*Focused[N], error) {
 	var out struct {
 		JSON *string `json:"json"`
 	}
@@ -170,7 +172,7 @@ func (c Client[N]) Focused(ctx context.Context) (*Focused[N], error) {
 }
 
 // Tap activates the element the selector matches.
-func (c Client[N]) Tap(ctx context.Context, selector ios.AccessibilitySelector, opts []TapOptions) (*ios.TapElementResult, error) {
+func (c Client[N, S]) Tap(ctx context.Context, selector S, opts []TapOptions) (*ios.TapElementResult, error) {
 	var o TapOptions
 	if len(opts) > 0 {
 		o = opts[0]
@@ -196,13 +198,13 @@ func (c Client[N]) Tap(ctx context.Context, selector ios.AccessibilitySelector, 
 
 // Step increments or decrements the element the selector matches; kind is
 // incrementElement or decrementElement.
-func (c Client[N]) Step(ctx context.Context, kind string, selector ios.AccessibilitySelector) (*ios.ElementResult, error) {
+func (c Client[N, S]) Step(ctx context.Context, kind string, selector S) (*ios.ElementResult, error) {
 	return c.elementCommand(ctx, kind, map[string]any{"selector": selector})
 }
 
 // SetValue sets an element's value; without a selector, the focused
 // element's.
-func (c Client[N]) SetValue(ctx context.Context, text string, selectors []ios.AccessibilitySelector) (*ios.ElementResult, error) {
+func (c Client[N, S]) SetValue(ctx context.Context, text string, selectors []S) (*ios.ElementResult, error) {
 	params := map[string]any{"text": text}
 	if len(selectors) > 0 {
 		params["selector"] = selectors[0]
@@ -210,7 +212,7 @@ func (c Client[N]) SetValue(ctx context.Context, text string, selectors []ios.Ac
 	return c.elementCommand(ctx, "setElementValue", params)
 }
 
-func (c Client[N]) elementCommand(ctx context.Context, kind string, params map[string]any) (*ios.ElementResult, error) {
+func (c Client[N, S]) elementCommand(ctx context.Context, kind string, params map[string]any) (*ios.ElementResult, error) {
 	var out struct {
 		ElementLabel string `json:"elementLabel"`
 	}
@@ -223,7 +225,7 @@ func (c Client[N]) elementCommand(ctx context.Context, kind string, params map[s
 // Act performs an axPerform action and returns the element it acted on,
 // without its children. A nil selector targets the focused element, for the
 // actions that allow it.
-func (c Client[N]) Act(ctx context.Context, action string, selector *ios.AccessibilitySelector, params map[string]any) (*N, error) {
+func (c Client[N, S]) Act(ctx context.Context, action string, selector *S, params map[string]any) (*N, error) {
 	out, err := c.perform(ctx, action, selector, params, 0)
 	if err != nil {
 		return nil, err
@@ -233,7 +235,7 @@ func (c Client[N]) Act(ctx context.Context, action string, selector *ios.Accessi
 
 // FindText returns every occurrence, up to 100, of text in a text element's
 // value. A nil selector searches the focused element.
-func (c Client[N]) FindText(ctx context.Context, selector *ios.AccessibilitySelector, text string, opts []FindTextOptions) ([]TextRange, error) {
+func (c Client[N, S]) FindText(ctx context.Context, selector *S, text string, opts []FindTextOptions) ([]TextRange, error) {
 	params := map[string]any{"text": text}
 	if len(opts) > 0 && opts[0].IgnoreCase {
 		params["ignoreCase"] = true
@@ -246,7 +248,7 @@ func (c Client[N]) FindText(ctx context.Context, selector *ios.AccessibilitySele
 }
 
 // SelectMenuItem presses the item at path in the menu bar.
-func (c Client[N]) SelectMenuItem(ctx context.Context, path []string, opts []MenuOptions) (*MenuSelection, error) {
+func (c Client[N, S]) SelectMenuItem(ctx context.Context, path []string, opts []MenuOptions) (*MenuSelection, error) {
 	out, err := c.perform(ctx, "selectMenuItem", nil, menuParams(path, opts), 0)
 	if err != nil {
 		return nil, err
@@ -262,7 +264,7 @@ func (c Client[N]) SelectMenuItem(ctx context.Context, path []string, opts []Men
 
 // ListMenuItems returns the menu items under path, or the whole menu bar when
 // path is empty.
-func (c Client[N]) ListMenuItems(ctx context.Context, path []string, opts []MenuOptions) ([]MenuItem, error) {
+func (c Client[N, S]) ListMenuItems(ctx context.Context, path []string, opts []MenuOptions) ([]MenuItem, error) {
 	out, err := c.perform(ctx, "listMenuItems", nil, menuParams(path, opts), 0)
 	if err != nil {
 		return nil, err
@@ -272,7 +274,7 @@ func (c Client[N]) ListMenuItems(ctx context.Context, path []string, opts []Menu
 
 // WaitForElement waits until an element matches the selector and returns the
 // first match, or with Gone until none does and returns nil.
-func (c Client[N]) WaitForElement(ctx context.Context, selector ios.AccessibilitySelector, opts []ios.AXWaitForElementOptions) (*N, error) {
+func (c Client[N, S]) WaitForElement(ctx context.Context, selector S, opts []ios.AXWaitForElementOptions) (*N, error) {
 	var o ios.AXWaitForElementOptions
 	if len(opts) > 0 {
 		o = opts[0]
@@ -315,7 +317,7 @@ type performReply[N any] struct {
 
 // perform sends the instance's one accessibility command, which every AX
 // method goes through.
-func (c Client[N]) perform(ctx context.Context, action string, selector *ios.AccessibilitySelector, params map[string]any, timeout time.Duration) (*performReply[N], error) {
+func (c Client[N, S]) perform(ctx context.Context, action string, selector *S, params map[string]any, timeout time.Duration) (*performReply[N], error) {
 	if params == nil {
 		params = map[string]any{}
 	}
