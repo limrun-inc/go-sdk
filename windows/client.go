@@ -1,8 +1,8 @@
 // Package windows works inside a running Windows instance: it runs commands in
 // PowerShell or cmd, syncs folders and moves files in and out of the guest,
 // forwards local ports into the guest, drives the screen with the mouse and
-// keyboard, lists, installs, launches and stops apps, and trusts CA
-// certificates.
+// keyboard, reads and acts on the screen's elements through UI Automation,
+// lists, installs, launches and stops apps, and trusts CA certificates.
 //
 // Guest paths are absolute, such as C:\work\app, or relative to the logged-on
 // user's profile folder, such as ~\app or app. The guest answers a path that
@@ -65,7 +65,11 @@ type SSHAccess = guestapi.SSHAccess
 type PortForwardOptions = guestapi.PortForwardOptions
 
 // CommandError is a command the instance rejected, the same type as on macOS
-// and iOS. Match it with errors.As.
+// and iOS. Match it with errors.As. The element commands set Code to
+// element_not_found, ambiguous_selector, no_focused_element, no_usable_frame,
+// invalid_request, unavailable, action_failed or, for AXWaitForElement,
+// timeout; unavailable also answers while a UAC prompt or the lock screen
+// holds the screen, where UI Automation cannot reach.
 type CommandError = ios.CommandError
 
 // Point is a position on the screen, in pixels of Screenshot, from the

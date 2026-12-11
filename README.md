@@ -156,7 +156,9 @@ moves files in and out of the guest, enables SSH, forwards ports into the guest,
 and drives its screen. `WindowsInstances.CreateClient` returns a client from the
 `windows` package that runs PowerShell or cmd commands, syncs folders and moves
 files in and out of the guest, enables SSH, forwards ports into the guest,
-drives the screen, and installs, launches and stops apps. Windows guest paths
+drives the screen, reads and acts on its elements through UI Automation with the
+macOS client's selectors and element methods, and installs, launches and stops
+apps. Windows guest paths
 are absolute, such as `C:\work\app`, or relative to the logged-on user's profile
 folder, such as `~\app`.
 

@@ -128,6 +128,8 @@ func reply(msg map[string]any) map[string]any {
 			break
 		}
 		result["bundleId"] = `C:\Program Files\Example\example.exe`
+	default:
+		answerElementCommand(kind, msg, result)
 	}
 	return result
 }
