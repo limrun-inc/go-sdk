@@ -26,7 +26,7 @@ type AccessibilitySelector = ios.AccessibilitySelector
 type AccessibilityPoint = ios.AccessibilityPoint
 
 // ElementTreeFrame is an element's bounding box in pixels of Screenshot, from
-// the top-left corner. Its center is a valid Tap point.
+// the top-left corner. Its center, rounded to a Point, is a valid Tap point.
 type ElementTreeFrame = ios.ElementTreeFrame
 
 // Rect is a rectangle on the screen in pixels of Screenshot, from the

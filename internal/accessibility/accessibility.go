@@ -251,7 +251,13 @@ func (c Client[N]) SelectMenuItem(ctx context.Context, path []string, opts []Men
 	if err != nil {
 		return nil, err
 	}
-	return &MenuSelection{Path: out.Path, Shortcut: out.Shortcut}, nil
+	// An instance that leaves the matched titles out matched the path as given, as the TypeScript
+	// SDK assumes.
+	matched := out.Path
+	if matched == nil {
+		matched = path
+	}
+	return &MenuSelection{Path: matched, Shortcut: out.Shortcut}, nil
 }
 
 // ListMenuItems returns the menu items under path, or the whole menu bar when
