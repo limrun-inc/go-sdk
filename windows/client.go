@@ -41,6 +41,9 @@ import (
 // folder. Env entries have the form KEY=VALUE.
 type RunOptions = build.RunOptions
 
+// EnvUpdate changes the variables every later Run gets.
+type EnvUpdate = build.EnvUpdate
+
 // SyncOptions configures Sync. Destination defaults to the local folder's name
 // in the profile folder.
 type SyncOptions = guestapi.SyncOptions
@@ -441,6 +444,18 @@ func (c *Client) Exec(ctx context.Context, command string, opts *ExecOptions) (*
 // ends the command and everything it started.
 func (c *Client) Run(ctx context.Context, commandLine string, opts *RunOptions) (*build.Process, error) {
 	return c.daemon.Run(ctx, commandLine, opts)
+}
+
+// SetEnv changes the variables every later Run gets and returns the stored
+// names. A Run's own Env entry for the same name wins. The guest keeps the
+// values in memory until the instance ends. Exec does not get them.
+func (c *Client) SetEnv(ctx context.Context, update EnvUpdate) ([]string, error) {
+	return c.daemon.SetEnv(ctx, update)
+}
+
+// GetEnv returns the stored names. Values never leave the guest.
+func (c *Client) GetEnv(ctx context.Context) ([]string, error) {
+	return c.daemon.GetEnv(ctx)
 }
 
 // EnableSSH turns on the guest's OpenSSH server and lets publicKey (one

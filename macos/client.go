@@ -39,6 +39,9 @@ import (
 // Env entries have the form KEY=VALUE.
 type RunOptions = build.RunOptions
 
+// EnvUpdate changes the variables every later Run gets.
+type EnvUpdate = build.EnvUpdate
+
 // Point is a position on the screen, in pixels of Screenshot, from the
 // top-left corner.
 type Point struct {
@@ -169,6 +172,18 @@ func (c *Client) keepAliveID() string {
 // command and everything it started.
 func (c *Client) Run(ctx context.Context, commandLine string, opts *RunOptions) (*build.Process, error) {
 	return c.daemon.Run(ctx, commandLine, opts)
+}
+
+// SetEnv changes the variables every later Run gets and returns the stored
+// names. A Run's own Env entry for the same name wins. The guest keeps the
+// values in memory until the instance ends.
+func (c *Client) SetEnv(ctx context.Context, update EnvUpdate) ([]string, error) {
+	return c.daemon.SetEnv(ctx, update)
+}
+
+// GetEnv returns the stored names. Values never leave the guest.
+func (c *Client) GetEnv(ctx context.Context) ([]string, error) {
+	return c.daemon.GetEnv(ctx)
 }
 
 // EnableSSH turns on the guest's SSH server and lets publicKey (one OpenSSH
