@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.1](https://github.com/limrun-inc/go-sdk/compare/v0.25.0...v0.25.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* SetEnv and GetEnv for variables every later sandbox command gets ([78f4c66](https://github.com/limrun-inc/go-sdk/commit/78f4c6606f706acc0b88638c6de425c25cb6cd1a))
+
 ## [0.25.0](https://github.com/limrun-inc/go-sdk/compare/v0.24.0...v0.25.0) (2026-12-11)
 
 
