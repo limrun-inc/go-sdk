@@ -15,7 +15,7 @@ import (
 // TestSimulators stands in for limacvm, which tells each signaling socket the
 // booted simulators on connect and serves the same list at /simulators.
 func TestSimulators(t *testing.T) {
-	const list = `[{"udid":"A1B2","name":"iPhone 17 Pro","deviceType":"com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro","runtime":"com.apple.CoreSimulator.SimRuntime.iOS-27-2","state":"booted"}]`
+	const list = `[{"udid":"A1B2","name":"iPhone 17 Pro","deviceType":"com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro","runtime":"com.apple.CoreSimulator.SimRuntime.iOS-27-2","state":"booted","streamable":true}]`
 	upgrader := websocket.Upgrader{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -54,7 +54,7 @@ func TestSimulators(t *testing.T) {
 	defer stop()
 	select {
 	case got := <-changed:
-		if len(got) != 1 || got[0].UDID != "A1B2" || got[0].State != "booted" {
+		if len(got) != 1 || got[0].UDID != "A1B2" || got[0].State != "booted" || !got[0].Streamable {
 			t.Fatalf("OnSimulatorsChange got %+v", got)
 		}
 	case <-time.After(5 * time.Second):

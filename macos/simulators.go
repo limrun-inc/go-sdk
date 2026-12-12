@@ -21,8 +21,12 @@ type Simulator struct {
 	DeviceType string `json:"deviceType"`
 	// Runtime is, for example, com.apple.CoreSimulator.SimRuntime.iOS-27-2.
 	Runtime string `json:"runtime"`
-	// State is booting or booted. A simulator streams once it is booted.
+	// State is booting, or booted once iOS has finished booting and the
+	// simulator takes every request.
 	State string `json:"state"`
+	// Streamable is whether its screen can be streamed, which it can while it
+	// boots.
+	Streamable bool `json:"streamable"`
 }
 
 // simulatorWatch holds the latest list the instance reported and who wants it.
@@ -105,7 +109,8 @@ type SimulatorConnection struct {
 	Token string
 }
 
-// SimulatorConnection returns a booted simulator's URLs and token. Pass APIURL
+// SimulatorConnection returns a simulator's URLs and token. Its stream works once
+// it is Streamable, and every request once it is booted. Pass APIURL
 // and Token to ios.NewClient to drive the simulator as an iOS instance, or
 // stream EndpointWebSocketURL into RemoteControl from @limrun/ui.
 func (c *Client) SimulatorConnection(udid string) (SimulatorConnection, error) {
