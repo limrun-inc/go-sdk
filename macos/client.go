@@ -101,6 +101,8 @@ type Client struct {
 	signal *control.Client
 	// restores maps a restore's request ID to its progress callback.
 	restores sync.Map
+	// simulators is the iOS simulators booted in the guest, as signaling reports them.
+	simulators simulatorWatch
 
 	keepAliveOnce    sync.Once
 	keepAliveSession string
@@ -1364,7 +1366,14 @@ func (c *Client) handleMessage(data json.RawMessage) bool {
 		ID       string            `json:"id"`
 		Progress *SnapshotProgress `json:"progress"`
 	}
-	if json.Unmarshal(data, &msg) != nil || msg.Type != "restoreSnapshotProgress" {
+	if json.Unmarshal(data, &msg) != nil {
+		return false
+	}
+	if msg.Type == "simulatorsChanged" {
+		c.simulatorsChanged(data)
+		return true
+	}
+	if msg.Type != "restoreSnapshotProgress" {
 		return false
 	}
 	if f, ok := c.restores.Load(msg.ID); ok && msg.Progress != nil {
