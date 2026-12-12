@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -45,10 +44,6 @@ func WithWebSocketDialer(dialer *websocket.Dialer) Option {
 	return func(c *Client) { c.connectionOptions.Dialer = dialer }
 }
 
-type assetPending struct {
-	id, url string
-	done    chan error
-}
 type Client struct {
 	transport                  *control.Client
 	http                       direct.Client
@@ -56,8 +51,6 @@ type Client struct {
 	logger                     *slog.Logger
 	connectionOptions          control.Options
 	callbacks                  sync.Map
-	assetsMu                   sync.Mutex
-	assets                     []*assetPending
 }
 
 func NewClient(apiURL, token string, opts ...Option) (*Client, error) {
@@ -70,7 +63,6 @@ func NewClient(apiURL, token string, opts ...Option) (*Client, error) {
 		return nil, err
 	}
 	c.connectionOptions.OnMessage = c.handleMessage
-	c.connectionOptions.OnDisconnect = c.failAssets
 	c.connectionOptions.OnPermanentDisconnect = func() { c.callbacks.Range(func(k, v any) bool { c.callbacks.Delete(k); return true }) }
 	c.transport, err = control.New(context.Background(), endpoint, c.connectionOptions)
 	if err != nil {
@@ -133,14 +125,10 @@ func (c *Client) call(ctx context.Context, kind string, params any, out any, tim
 }
 func (c *Client) handleMessage(data json.RawMessage) bool {
 	var msg struct {
-		Type   string          `json:"type"`
-		ID     json.RawMessage `json:"id"`
-		ExecID string          `json:"execId"`
+		Type   string `json:"type"`
+		ExecID string `json:"execId"`
 		AppExitInfo
-		Logs    []string `json:"logs"`
-		URL     string   `json:"url"`
-		Result  string   `json:"result"`
-		Message string   `json:"message"`
+		Logs []string `json:"logs"`
 	}
 	if json.Unmarshal(data, &msg) != nil {
 		return false
@@ -161,40 +149,8 @@ func (c *Client) handleMessage(data json.RawMessage) bool {
 			}()
 		}
 		return true
-	case "assetResult":
-		var id string
-		if len(msg.ID) > 0 && (json.Unmarshal(msg.ID, &id) != nil || id == "") {
-			return true
-		}
-		c.assetsMu.Lock()
-		defer c.assetsMu.Unlock()
-		for i, pending := range c.assets {
-			// Only replies without id may use the legacy URL-order fallback.
-			if id != pending.id && !(len(msg.ID) == 0 && msg.URL != "" && msg.URL == pending.url) {
-				continue
-			}
-			c.assets = slices.Delete(c.assets, i, i+1)
-			var err error
-			if msg.Result != "success" {
-				err = errors.New(msg.Message)
-				if msg.Message == "" {
-					err = fmt.Errorf("asset processing failed: %s", data)
-				}
-			}
-			pending.done <- err
-			break
-		}
-		return true
 	}
 	return false
-}
-func (c *Client) failAssets(err error) {
-	c.assetsMu.Lock()
-	defer c.assetsMu.Unlock()
-	for _, pending := range c.assets {
-		pending.done <- err
-	}
-	c.assets = nil
 }
 func (c *Client) Screenshot(ctx context.Context) (*ScreenshotData, error) {
 	var r ScreenshotData

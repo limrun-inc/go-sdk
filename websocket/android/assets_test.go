@@ -2,10 +2,10 @@ package android
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +13,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-func assetClient(t *testing.T, handle func(*websocket.Conn, map[string]string)) *Client {
+func installClient(t *testing.T, handle func(*websocket.Conn, map[string]any)) *Client {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/ws" {
@@ -27,7 +27,7 @@ func assetClient(t *testing.T, handle func(*websocket.Conn, map[string]string)) 
 		}
 		defer ws.Close()
 		for {
-			var req map[string]string
+			var req map[string]any
 			if ws.ReadJSON(&req) != nil {
 				return
 			}
@@ -43,75 +43,80 @@ func assetClient(t *testing.T, handle func(*websocket.Conn, map[string]string)) 
 	return client
 }
 
-func TestSendAssetSources(t *testing.T) {
-	frames := make(chan map[string]string, 3)
-	client := assetClient(t, func(ws *websocket.Conn, req map[string]string) {
+func installReply(id any, result, message string) map[string]any {
+	reply := map[string]any{"type": "appInstallation", "id": id, "result": result}
+	if result == "success" {
+		reply["packageName"] = "com.example.app"
+	} else {
+		reply["message"] = message
+	}
+	return reply
+}
+
+func TestInstallAppSources(t *testing.T) {
+	frames := make(chan map[string]any, 3)
+	client := installClient(t, func(ws *websocket.Conn, req map[string]any) {
 		frames <- req
-		reply := map[string]string{"type": "assetResult", "id": req["id"], "result": "success"}
 		if req["assetName"] == "denied.apk" {
-			reply["result"] = "failure"
-			reply["message"] = "asset read denied"
+			_ = ws.WriteJSON(installReply(req["id"], "failure", "asset read denied"))
+			return
 		}
-		_ = ws.WriteJSON(reply)
+		_ = ws.WriteJSON(installReply(req["id"], "success", ""))
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if err := client.InstallAppByName(ctx, "team/app:prod+版本.apk"); err != nil {
+	if _, err := client.InstallAppByName(ctx, "team/app:prod+版本.apk", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := client.SendAsset(ctx, "https://storage.example/app.apk"); err != nil {
+	installed, err := client.InstallApp(ctx, "https://storage.example/app.apk", &AppInstallationOptions{MD5: "abc"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := client.SendAssetByName(ctx, "denied.apk"); err == nil || !strings.Contains(err.Error(), "read denied") {
+	if installed.PackageName != "com.example.app" {
+		t.Fatalf("package name: %q", installed.PackageName)
+	}
+	if _, err := client.InstallAppByName(ctx, "denied.apk", nil); err == nil || !strings.Contains(err.Error(), "read denied") {
 		t.Fatalf("denial: %v", err)
 	}
 	named, url, denied := <-frames, <-frames, <-frames
-	if named["assetName"] != "team/app:prod+版本.apk" || named["url"] != "" || url["url"] != "https://storage.example/app.apk" || url["assetName"] != "" {
-		t.Fatalf("sources: %v %v", named, url)
+	if named["assetName"] != "team/app:prod+版本.apk" || named["urls"] != nil || named["md5List"] != nil {
+		t.Fatalf("named: %v", named)
 	}
-	if named["id"] == "" || url["id"] == "" || denied["id"] == "" || named["id"] == url["id"] {
+	if !reflect.DeepEqual(url["urls"], []any{"https://storage.example/app.apk"}) || !reflect.DeepEqual(url["md5List"], []any{"abc"}) || url["assetName"] != nil {
+		t.Fatalf("url: %v", url)
+	}
+	if named["id"] == url["id"] || url["id"] == denied["id"] {
 		t.Fatalf("IDs: %v %v %v", named, url, denied)
 	}
-	if err := new(Client).SendAssetByName(ctx, ""); err == nil {
-		t.Fatal("accepted empty asset name")
-	}
-	if err := new(Client).InstallAppByName(ctx, ""); err == nil {
+	if _, err := new(Client).InstallAppByName(ctx, "", nil); err == nil {
 		t.Fatal("accepted empty asset name")
 	}
 }
 
-func TestAssetCorrelation(t *testing.T) {
-	for _, mode := range []string{"name", "url", "legacy"} {
+func TestInstallAppCorrelation(t *testing.T) {
+	for _, mode := range []string{"name", "url"} {
 		t.Run(mode, func(t *testing.T) {
 			firstReceived := make(chan struct{})
-			var first map[string]string
-			client := assetClient(t, func(ws *websocket.Conn, req map[string]string) {
+			var first map[string]any
+			client := installClient(t, func(ws *websocket.Conn, req map[string]any) {
 				if first == nil {
 					first = req
 					close(firstReceived)
 					return
 				}
-				failure := map[string]string{"type": "assetResult", "result": "failure", "message": "first failed", "url": first["url"]}
-				success := map[string]string{"type": "assetResult", "result": "success", "url": req["url"]}
-				if mode == "legacy" {
-					_ = ws.WriteJSON(failure)
-					_ = ws.WriteJSON(success)
-					return
-				}
-				// An unrecognized ID must not settle a pending request with the same URL.
-				_ = ws.WriteJSON(map[string]string{"type": "assetResult", "id": "unknown", "url": req["url"], "result": "success"})
-				success["id"] = req["id"]
-				failure["id"] = first["id"]
-				_ = ws.WriteJSON(success)
-				_ = ws.WriteJSON(failure)
+				_ = ws.WriteJSON(installReply(req["id"], "success", ""))
+				_ = ws.WriteJSON(installReply(first["id"], "failure", "first failed"))
 			})
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			install := func() error {
+				var err error
 				if mode == "name" {
-					return client.InstallAppByName(ctx, "same.apk")
+					_, err = client.InstallAppByName(ctx, "same.apk", nil)
+				} else {
+					_, err = client.InstallApp(ctx, "https://storage.example/same.apk", nil)
 				}
-				return client.SendAsset(ctx, "https://storage.example/same.apk")
+				return err
 			}
 			firstDone := make(chan error, 1)
 			go func() { firstDone <- install() }()
@@ -130,46 +135,29 @@ func TestAssetCorrelation(t *testing.T) {
 	}
 }
 
-func TestAssetLateReplyCannotCompleteRetry(t *testing.T) {
-	var first map[string]string
-	client := assetClient(t, func(ws *websocket.Conn, req map[string]string) {
+func TestInstallAppLateReplyCannotCompleteRetry(t *testing.T) {
+	var first map[string]any
+	client := installClient(t, func(ws *websocket.Conn, req map[string]any) {
 		if first == nil {
 			first = req
 			return
 		}
-		_ = ws.WriteJSON(map[string]string{"type": "assetResult", "id": first["id"], "url": req["url"], "result": "success"})
-		_ = ws.WriteJSON(map[string]string{"type": "assetResult", "id": req["id"], "url": req["url"], "result": "failure", "message": "retry failed"})
+		_ = ws.WriteJSON(installReply(first["id"], "success", ""))
+		_ = ws.WriteJSON(installReply(req["id"], "failure", "retry failed"))
 	})
-	if err := client.SendAsset(context.Background(), "https://storage.example/same.apk", 30*time.Millisecond); !errors.Is(err, context.DeadlineExceeded) {
+	url := "https://storage.example/same.apk"
+	if _, err := client.InstallApp(context.Background(), url, &AppInstallationOptions{Timeout: 30 * time.Millisecond}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("timeout: %v", err)
 	}
-	if err := client.SendAsset(context.Background(), "https://storage.example/same.apk", time.Second); err == nil || err.Error() != "retry failed" {
+	if _, err := client.InstallApp(context.Background(), url, &AppInstallationOptions{Timeout: time.Second}); err == nil || err.Error() != "retry failed" {
 		t.Fatalf("retry: %v", err)
 	}
 }
 
-func TestAssetDisconnectClearsPending(t *testing.T) {
-	client := assetClient(t, func(ws *websocket.Conn, _ map[string]string) { ws.Close() })
-	err := client.InstallAppByName(context.Background(), "app.apk", time.Second)
+func TestInstallAppDisconnect(t *testing.T) {
+	client := installClient(t, func(ws *websocket.Conn, _ map[string]any) { ws.Close() })
+	_, err := client.InstallAppByName(context.Background(), "app.apk", &AppInstallationOptions{Timeout: time.Second})
 	if err == nil || errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("disconnect: %v", err)
-	}
-	client.assetsMu.Lock()
-	defer client.assetsMu.Unlock()
-	if len(client.assets) != 0 {
-		t.Fatalf("pending after disconnect: %d", len(client.assets))
-	}
-}
-
-func TestMalformedAssetIDDoesNotFallBackToURL(t *testing.T) {
-	for _, id := range []string{`null`, `123`, `""`} {
-		pending := &assetPending{id: "valid", url: "https://storage.example/app.apk", done: make(chan error, 1)}
-		client := &Client{assets: []*assetPending{pending}}
-		client.handleMessage(json.RawMessage(`{"type":"assetResult","id":` + id + `,"url":"https://storage.example/app.apk","result":"success"}`))
-		select {
-		case <-pending.done:
-			t.Fatalf("accepted malformed id %s", id)
-		default:
-		}
 	}
 }
