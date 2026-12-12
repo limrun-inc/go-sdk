@@ -106,8 +106,8 @@ type SimulatorConnection struct {
 	Token string
 }
 
-// SimulatorConnection returns a simulator's URLs and token. Its stream retries
-// until a booting simulator's screen is up, and every request works once it is
+// SimulatorConnection returns a simulator's URLs and token. A booting
+// simulator's stream waits for its screen, and every request works once it is
 // booted. Pass APIURL
 // and Token to ios.NewClient to drive the simulator as an iOS instance, or
 // stream EndpointWebSocketURL into RemoteControl from @limrun/ui.
