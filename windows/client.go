@@ -318,6 +318,15 @@ func (c *Client) TypeText(ctx context.Context, text string) error {
 	return c.call(ctx, "typeText", map[string]string{"text": text}, nil, 0)
 }
 
+// SetDisplayRefreshRate switches the running Windows GPU display to 30 or 60 Hz.
+// The rate persists when viewers disconnect. Requires control permission.
+func (c *Client) SetDisplayRefreshRate(ctx context.Context, refreshRate int) error {
+	if refreshRate != 30 && refreshRate != 60 {
+		return errors.New("refreshRate must be 30 or 60 Hz")
+	}
+	return c.call(ctx, "setDisplayRefreshRate", map[string]int{"refreshRate": refreshRate}, nil, 0)
+}
+
 // PressKey presses one key, such as "enter", "tab", "escape", "up", "f5" or
 // "a", while holding the given modifiers.
 func (c *Client) PressKey(ctx context.Context, key string, modifiers ...Modifier) error {
