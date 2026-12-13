@@ -19,15 +19,16 @@ import (
 // ambiguous_selector code; AXWaitForElement alone accepts several matches.
 // AutomationID, Name and ClassName match exactly, NameContains matches part of
 // the Name ignoring case, ControlType, such as Button or Edit, matches ignoring
-// case, and Value matches the Value pattern's text or the RangeValue as text,
-// such as "50". A window's Name is its title.
+// case, and Value, when set, matches the Value pattern's text or the RangeValue
+// as text, such as limrun.StringPtr("50"). Value is a pointer so that an empty
+// value can be matched too. A window's Name is its title.
 type Selector struct {
-	AutomationID string `json:"AutomationId,omitempty"`
-	Name         string `json:"Name,omitempty"`
-	NameContains string `json:"NameContains,omitempty"`
-	ControlType  string `json:"ControlType,omitempty"`
-	ClassName    string `json:"ClassName,omitempty"`
-	Value        string `json:"Value,omitempty"`
+	AutomationID string  `json:"AutomationId,omitempty"`
+	Name         string  `json:"Name,omitempty"`
+	NameContains string  `json:"NameContains,omitempty"`
+	ControlType  string  `json:"ControlType,omitempty"`
+	ClassName    string  `json:"ClassName,omitempty"`
+	Value        *string `json:"Value,omitempty"`
 }
 
 // AccessibilityPoint is a position on the screen, in pixels of Screenshot.
@@ -89,7 +90,8 @@ type ElementTreeNode struct {
 	ProcessID  int  `json:"ProcessId"`
 	// Actions are what the element can do, by the axPerform names: press,
 	// increment, decrement, setValue, select, expand, collapse,
-	// scrollToVisible, raise, setWindowState and setFrame.
+	// scrollToVisible, raise, setWindowState, setFrame, findText, selectText
+	// and replaceText.
 	Actions []string         `json:"actions"`
 	Frame   ElementTreeFrame `json:"frame"`
 	// HasOffscreenChildren says VisibleOnly left out some of the children.

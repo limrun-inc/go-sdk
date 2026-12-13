@@ -205,6 +205,11 @@ func TestAXActionsOnWindows(t *testing.T) {
 		{call: func() (node, error) { return c.AXSelect(ctx, notepad, false) }, signal: `{"action":"select","selected":false,"selector":{"ControlType":"Window","NameContains":"Notepad"},"type":"axPerform"}`},
 		{call: func() (node, error) { return c.AXSelectText(ctx, nil, 6, 4) }, signal: `{"action":"selectText","length":4,"location":6,"type":"axPerform"}`},
 		{call: func() (node, error) { return c.AXReplaceText(ctx, nil, "FROM") }, signal: `{"action":"replaceText","text":"FROM","type":"axPerform"}`},
+		// An empty Value still selects: a field whose text is empty.
+		{call: func() (node, error) {
+			empty := ""
+			return c.AXFocus(ctx, windows.Selector{ControlType: "Edit", Value: &empty})
+		}, signal: `{"action":"focus","selector":{"ControlType":"Edit","Value":""},"type":"axPerform"}`},
 		{
 			call: func() (node, error) {
 				return c.AXSetFrame(ctx, notepad, windows.Rect{X: 50, Y: 50, Width: 700, Height: 500})
