@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/limrun-inc/go-sdk/internal"
 	"github.com/limrun-inc/go-sdk/internal/proxy"
 
 	"github.com/gorilla/websocket"
@@ -43,10 +44,12 @@ const (
 )
 
 type Options struct {
-	MaxReconnectAttempts  int
-	ReconnectDelay        time.Duration
-	MaxReconnectDelay     time.Duration
-	Dialer                *websocket.Dialer
+	MaxReconnectAttempts int
+	ReconnectDelay       time.Duration
+	MaxReconnectDelay    time.Duration
+	Dialer               *websocket.Dialer
+	// UserAgent identifies the application before the SDK's own User-Agent, for example "my-app/1.0".
+	UserAgent             string
 	OnMessage             func(json.RawMessage) bool
 	OnDisconnect          func(error)
 	OnPermanentDisconnect func()
@@ -111,7 +114,7 @@ func New(ctx context.Context, endpoint string, opts Options) (*Client, error) {
 	}
 	lifetime, cancel := context.WithCancel(context.Background())
 	c := &Client{endpoint: endpoint, opts: opts, state: Connecting, pending: make(map[string]chan reply), listeners: make(map[string]func(State)), ctx: lifetime, cancel: cancel}
-	ws, res, err := opts.Dialer.DialContext(ctx, endpoint, http.Header{})
+	ws, res, err := opts.Dialer.DialContext(ctx, endpoint, http.Header{"User-Agent": {internal.UserAgent(opts.UserAgent)}})
 	if err != nil {
 		cancel()
 		if res != nil && res.Body != nil {
@@ -380,7 +383,7 @@ func (c *Client) run(ws *websocket.Conn) {
 				return
 			case <-timer.C:
 			}
-			next, res, dialErr := c.opts.Dialer.DialContext(c.ctx, c.endpoint, http.Header{})
+			next, res, dialErr := c.opts.Dialer.DialContext(c.ctx, c.endpoint, http.Header{"User-Agent": {internal.UserAgent(c.opts.UserAgent)}})
 			if dialErr != nil {
 				if res != nil {
 					if res.Body != nil {

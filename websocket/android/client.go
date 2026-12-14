@@ -45,6 +45,12 @@ func WithWebSocketDialer(dialer *websocket.Dialer) Option {
 	return func(c *Client) { c.connectionOptions.Dialer = dialer }
 }
 
+// WithUserAgent sets the application identifier sent before the SDK's own User-Agent
+// on the client's WebSockets, including reconnects and tunnels, for example "my-app/1.0".
+func WithUserAgent(userAgent string) Option {
+	return func(c *Client) { c.connectionOptions.UserAgent = userAgent }
+}
+
 type assetPending struct {
 	id, url string
 	done    chan error

@@ -33,6 +33,12 @@ func WithHTTPClient(client *http.Client) Option {
 func WithWebSocketDialer(dialer *websocket.Dialer) Option {
 	return func(o *ExecOptions) { o.WebSocketDialer = dialer }
 }
+
+// WithUserAgent sets the application identifier sent before the SDK's own User-Agent
+// on the client's WebSockets, including reconnects and tunnels, for example "my-app/1.0".
+func WithUserAgent(userAgent string) Option {
+	return func(o *ExecOptions) { o.UserAgent = userAgent }
+}
 func WithExecutionOptions(options ExecOptions) Option {
 	return func(o *ExecOptions) { api, token := o.APIURL, o.Token; *o = options; o.APIURL = api; o.Token = token }
 }

@@ -22,8 +22,15 @@ func MultiplexedWithWebSocketDialer(dialer *websocket.Dialer) MultiplexedOption 
 	return func(t *Multiplexed) { t.websocketDialer = dialer }
 }
 
+// MultiplexedWithUserAgent sets the application identifier sent before the SDK's own
+// User-Agent, for example "my-app/1.0".
+func MultiplexedWithUserAgent(userAgent string) MultiplexedOption {
+	return func(t *Multiplexed) { t.userAgent = userAgent }
+}
+
 type Multiplexed struct {
 	websocketDialer *websocket.Dialer
+	userAgent       string
 	RemoteURL       *url.URL
 	LocalPort       *int
 	Token           string
@@ -66,7 +73,7 @@ func (t *Multiplexed) Start() error {
 	if t.tcp != nil {
 		return nil
 	}
-	tcp, err := startTCPListener(context.Background(), t.listener, t.RemoteURL.String(), t.Token, TCPOptions{Mode: "multiplexed", WebSocketDialer: t.websocketDialer})
+	tcp, err := startTCPListener(context.Background(), t.listener, t.RemoteURL.String(), t.Token, TCPOptions{Mode: "multiplexed", WebSocketDialer: t.websocketDialer, UserAgent: t.userAgent})
 	t.tcp = tcp
 	return err
 }

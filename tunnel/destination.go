@@ -24,7 +24,9 @@ func IsTerminalDestinationTunnelError(err error) bool {
 type DestinationOptions struct {
 	// WebSocketDialer controls WebSocket connections. Nil uses the SDK default.
 	// A custom dialer controls its own proxy settings and must not be modified during use.
-	WebSocketDialer                                                    *websocket.Dialer
+	WebSocketDialer *websocket.Dialer
+	// UserAgent identifies the application before the SDK's own User-Agent, for example "my-app/1.0".
+	UserAgent                                                          string
 	Selectors                                                          []string
 	Inspection                                                         *InspectionConfig
 	OnInspectionEvent                                                  func(InspectionEvent)
@@ -121,7 +123,7 @@ func StartDestinationTCP(ctx context.Context, remote, token string, opts Destina
 	ctx, cancel := context.WithCancel(ctx)
 	handshakeCtx, stop := context.WithTimeout(ctx, opts.HandshakeTimeout)
 	defer stop()
-	ws, err := dialWebSocket(handshakeCtx, remote, token, opts.WebSocketDialer)
+	ws, err := dialWebSocket(handshakeCtx, remote, token, opts.UserAgent, opts.WebSocketDialer)
 	if err != nil {
 		cancel()
 		return nil, err

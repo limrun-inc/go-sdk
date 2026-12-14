@@ -71,9 +71,11 @@ type XctestEvent struct {
 	Summary *XctestSummaryEvent
 }
 type ExecOptions struct {
-	APIURL, Token           string
-	HTTPClient              *http.Client
-	WebSocketDialer         *websocket.Dialer
+	APIURL, Token   string
+	HTTPClient      *http.Client
+	WebSocketDialer *websocket.Dialer
+	// UserAgent identifies the application before the SDK's own User-Agent, for example "my-app/1.0".
+	UserAgent               string
 	Command, Stdout, Stderr io.Writer
 	OnEvent                 func(ExecLogEvent)
 	OnXctestEvent           func(XctestEvent)

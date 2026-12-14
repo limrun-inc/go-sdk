@@ -169,6 +169,12 @@ func WithWebSocketDialer(dialer *websocket.Dialer) Option {
 	return func(c *Client) { c.websocketDialer = dialer }
 }
 
+// WithUserAgent sets the application identifier sent before the SDK's own User-Agent
+// on the client's WebSockets, including reconnects and tunnels, for example "my-app/1.0".
+func WithUserAgent(userAgent string) Option {
+	return func(c *Client) { c.userAgent = userAgent }
+}
+
 // Client is a WebSocket client for interacting with a Limrun iOS instance.
 type Client struct {
 	apiURL          string
@@ -176,6 +182,7 @@ type Client struct {
 	logger          *slog.Logger
 	httpClient      *http.Client
 	websocketDialer *websocket.Dialer
+	userAgent       string
 
 	keepAliveSessionID string
 
@@ -447,7 +454,7 @@ func (c *Client) connect() error {
 	if err != nil {
 		return err
 	}
-	c.transport, err = control.New(context.Background(), endpoint, control.Options{Dialer: c.websocketDialer, MaxReconnectAttempts: c.reconnectAttempts, ReconnectDelay: c.reconnectDelay, MaxReconnectDelay: c.maxReconnectDelay, OnMessage: c.handleMessage, OnDisconnect: c.failExecutions, OnPermanentDisconnect: func() { c.notifications.Range(func(k, v any) bool { c.notifications.Delete(k); return true }) }})
+	c.transport, err = control.New(context.Background(), endpoint, control.Options{Dialer: c.websocketDialer, UserAgent: c.userAgent, MaxReconnectAttempts: c.reconnectAttempts, ReconnectDelay: c.reconnectDelay, MaxReconnectDelay: c.maxReconnectDelay, OnMessage: c.handleMessage, OnDisconnect: c.failExecutions, OnPermanentDisconnect: func() { c.notifications.Range(func(k, v any) bool { c.notifications.Delete(k); return true }) }})
 	return err
 }
 func (c *Client) Close() error {

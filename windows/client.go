@@ -226,11 +226,12 @@ type ConnectionState = control.State
 
 // Client works inside a running Windows instance.
 type Client struct {
-	daemon *build.DaemonClient
-	http   direct.Client
-	dialer *websocket.Dialer
-	log    func(level, message string)
-	signal *control.Client
+	daemon    *build.DaemonClient
+	http      direct.Client
+	dialer    *websocket.Dialer
+	userAgent string
+	log       func(level, message string)
+	signal    *control.Client
 
 	keepAliveOnce    sync.Once
 	keepAliveSession string
@@ -248,10 +249,11 @@ func NewClient(apiURL, token string, opts ...build.Option) (*Client, error) {
 		f(&o)
 	}
 	c := &Client{
-		daemon: build.NewDaemonClient(apiURL, token, opts...),
-		http:   direct.Client{URL: apiURL, Token: token, HTTPClient: o.HTTPClient},
-		dialer: o.WebSocketDialer,
-		log:    o.Log,
+		daemon:    build.NewDaemonClient(apiURL, token, opts...),
+		http:      direct.Client{URL: apiURL, Token: token, HTTPClient: o.HTTPClient},
+		dialer:    o.WebSocketDialer,
+		userAgent: o.UserAgent,
+		log:       o.Log,
 	}
 	endpoint, err := control.URL(apiURL, token, "signaling")
 	if err != nil {
@@ -259,6 +261,7 @@ func NewClient(apiURL, token string, opts ...build.Option) (*Client, error) {
 	}
 	c.signal, err = control.New(context.Background(), endpoint, control.Options{
 		Dialer:               o.WebSocketDialer,
+		UserAgent:            o.UserAgent,
 		MaxReconnectAttempts: 6,
 	})
 	if err != nil {
@@ -513,7 +516,7 @@ func (c *Client) DeleteFile(ctx context.Context, path string) error {
 
 // guest calls the guest routes macOS and Windows instances serve alike.
 func (c *Client) guest() guestapi.Client {
-	return guestapi.Client{HTTP: c.http, Dialer: c.dialer, Log: c.log, Paths: guestapi.Windows}
+	return guestapi.Client{HTTP: c.http, Dialer: c.dialer, UserAgent: c.userAgent, Log: c.log, Paths: guestapi.Windows}
 }
 
 // AddCACertificate trusts a PEM-encoded CA certificate machine-wide in the

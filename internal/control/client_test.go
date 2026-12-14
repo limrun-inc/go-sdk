@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/limrun-inc/go-sdk/internal"
 )
 
 // refusing serves a signaling socket that answers the first message as an
@@ -79,5 +81,39 @@ func TestPolicyCloseDoesNotReconnect(t *testing.T) {
 				t.Errorf("state = %s", c.State())
 			}
 		})
+	}
+}
+
+func TestUserAgentOnConnectAndReconnect(t *testing.T) {
+	agents := make(chan string, 2)
+	up := websocket.Upgrader{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		agents <- r.Header.Get("User-Agent")
+		ws, err := up.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		ws.Close()
+	}))
+	t.Cleanup(srv.Close)
+	endpoint, err := URL(srv.URL, "t", "signaling")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := New(context.Background(), endpoint, Options{UserAgent: "my-app/1.0", MaxReconnectAttempts: 1, ReconnectDelay: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	want := "my-app/1.0 " + internal.UserAgent("")
+	for i := range 2 {
+		select {
+		case got := <-agents:
+			if got != want {
+				t.Fatalf("connection %d User-Agent = %q, want %q", i, got, want)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("connection %d never arrived", i)
+		}
 	}
 }
