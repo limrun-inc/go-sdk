@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.0](https://github.com/limrun-inc/go-sdk/compare/v0.27.0...v0.28.0) (2026-12-14)
+
+
+### Features
+
+* **ios:** sample stacks and report memory with only the API URL and token ([#122](https://github.com/limrun-inc/go-sdk/issues/122)) ([9c1f141](https://github.com/limrun-inc/go-sdk/commit/9c1f141d66f5b960248e56a38dcb0e3c4a301926))
+
 ## [0.27.0](https://github.com/limrun-inc/go-sdk/compare/v0.26.0...v0.27.0) (2026-12-14)
 
 
