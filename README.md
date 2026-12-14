@@ -219,6 +219,42 @@ the key, such as `[]string{"~/**/node_modules", "~/MyApp/.env"}`. Each path,
 absolute or relative to the guest user's home, leaves out what it names and
 everything under it.
 
+### Keep a Windows guest's changes between instances
+
+A Windows instance keeps a disk snapshot the same way: an asset of kind
+`WindowsSnapshot` holding what the guest changed, such as installed apps and
+tools, services, scheduled tasks, certificates, and the user's files and
+settings. The role grants it as for macOS, and a snapshot restores only onto an
+image of the same Windows build and lineage:
+
+```go
+win, err := client.WindowsInstances.New(ctx, limrun.WindowsInstanceNewParams{
+	Wait: limrun.Bool(true),
+	Spec: limrun.WindowsInstanceNewParamsSpec{
+		Role: limrun.WindowsInstanceNewParamsSpecRole{Permissions: []string{
+			"asset:name/my-pc*:read",
+			"asset:name/my-pc:create",
+			"asset:name/my-pc:upload",
+			"asset:name/my-pc:update",
+		}},
+	},
+})
+if err != nil {
+	panic(err)
+}
+guest, err := client.WindowsInstances.CreateClient(*win)
+if err != nil {
+	panic(err)
+}
+progress, err := guest.RestoreSnapshot(ctx, windows.RestoreSnapshotOptions{
+	Key:          "my-pc",
+	ExcludePaths: []string{`~\**\node_modules`, `C:\work\build`},
+})
+```
+
+`EncryptionKey` works as on macOS. An image that keeps no snapshots answers
+`windows.ErrSnapshotsUnavailable`.
+
 ### Add headers to a macOS guest's requests
 
 A macOS instance can add headers to its own requests to the domains you name,

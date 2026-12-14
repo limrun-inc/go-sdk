@@ -269,25 +269,7 @@ type RestoreSnapshotOptions struct {
 }
 
 // SnapshotProgress is a restore's progress, as the instance reports it.
-type SnapshotProgress struct {
-	// Phase is one of "resolving", "downloading", "extracting", "restored",
-	// "skipped" or "failed". New values may be added over time. A request with
-	// neither Key nor RestoreKeys restores nothing, and reports the save the
-	// instance runs when it terminates instead: Phase is then the save's, such
-	// as "idle".
-	Phase string `json:"phase"`
-	// Key is the asset name the restore matched.
-	Key string `json:"key,omitempty"`
-	// MatchKind is "exact_hit" or "prefix_hit".
-	MatchKind string `json:"matchKind,omitempty"`
-	// Source tells whether the bytes came through the regional accelerator
-	// ("tag") or straight from storage ("direct").
-	Source     string `json:"source,omitempty"`
-	TotalBytes int64  `json:"totalBytes,omitempty"`
-	DoneBytes  int64  `json:"doneBytes,omitempty"`
-	Reason     string `json:"reason,omitempty"`
-	Message    string `json:"message,omitempty"`
-}
+type SnapshotProgress = daemonsnapshot.DesktopProgress
 
 // RestoreSnapshot restores a disk snapshot into the guest and sets the key the
 // instance saves under when it terminates. A snapshot is an asset of kind
@@ -307,8 +289,8 @@ type SnapshotProgress struct {
 // followed on its status stream. An instance from before them takes the
 // request over signaling instead.
 func (c *Client) RestoreSnapshot(ctx context.Context, opts RestoreSnapshotOptions) (*SnapshotProgress, error) {
-	request := snapshotRequest{opts.Key, opts.RestoreKeys, opts.EncryptionKey, opts.ExcludePaths}
-	progress, err := c.restoreOverHTTP(ctx, request, opts)
+	request := daemonsnapshot.DesktopRequest{Key: opts.Key, RestoreKeys: opts.RestoreKeys, EncryptionKey: opts.EncryptionKey, ExcludePaths: opts.ExcludePaths}
+	progress, err := daemonsnapshot.RestoreDesktop(ctx, c.http, request, opts.OnProgress, opts.Timeout)
 	if !errors.Is(err, daemonsnapshot.ErrUnavailable) {
 		return progress, err
 	}
@@ -325,93 +307,10 @@ func (c *Client) RestoreSnapshot(ctx context.Context, opts RestoreSnapshotOption
 // restored, and the instance saves nothing. A new instance takes the key.
 var ErrSnapshotEncryptionUnsupported = errors.New("this instance predates encrypted disk snapshots, so it cannot take an encryption key; create a new instance")
 
-type snapshotRequest struct {
-	Key           string   `json:"key,omitempty"`
-	RestoreKeys   []string `json:"restoreKeys,omitempty"`
-	EncryptionKey string   `json:"encryptionKey,omitempty"`
-	ExcludePaths  []string `json:"excludePaths,omitempty"`
-}
-
-// snapshotReport is the status the instance answers POST and GET /snapshot with.
-type snapshotReport struct {
-	Restore struct {
-		Phase     string `json:"phase"`
-		Key       string `json:"key"`
-		MatchKind string `json:"matchKind"`
-		Source    string `json:"source"`
-		Bytes     int64  `json:"bytes"`
-		DoneBytes int64  `json:"doneBytes"`
-		Reason    string `json:"reason"`
-		Message   string `json:"message"`
-	} `json:"restore"`
-	Save struct {
-		Phase   string `json:"phase"`
-		Key     string `json:"key"`
-		Reason  string `json:"reason"`
-		Message string `json:"message"`
-	} `json:"save"`
-}
-
-// progress returns the report in the shape signaling's progress events have. A
-// request for no restore reports the save, as signaling does.
-func (r snapshotReport) progress(restores bool) SnapshotProgress {
-	if !restores {
-		return SnapshotProgress{Phase: r.Save.Phase, Key: r.Save.Key, Reason: r.Save.Reason, Message: r.Save.Message}
-	}
-	p := SnapshotProgress{
-		Phase:     r.Restore.Phase,
-		Key:       r.Restore.Key,
-		MatchKind: r.Restore.MatchKind,
-		Source:    r.Restore.Source,
-		Reason:    r.Restore.Reason,
-		Message:   r.Restore.Message,
-	}
-	p.TotalBytes, p.DoneBytes = r.Restore.Bytes, r.Restore.DoneBytes
-	return p
-}
-
-func isRestoreTerminal(phase string) bool {
-	switch phase {
-	case "disabled", "restored", "skipped", "failed":
-		return true
-	}
-	return false
-}
-
-// restoreOverHTTP sends the request with POST /snapshot and follows the status
-// stream until the restore ends. It returns daemonsnapshot.ErrUnavailable when
-// the instance has no POST /snapshot.
-func (c *Client) restoreOverHTTP(ctx context.Context, request snapshotRequest, opts RestoreSnapshotOptions) (*SnapshotProgress, error) {
-	restores := len(request.RestoreKeys) > 0 || request.Key != ""
-	timeout := opts.Timeout
-	if timeout == 0 {
-		timeout = 20 * time.Minute
-	}
-	waitCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	var last *SnapshotProgress
-	err := daemonsnapshot.Follow(waitCtx, c.http, request, func(report snapshotReport) bool {
-		current := report.progress(restores)
-		if (last == nil || *last != current) && opts.OnProgress != nil {
-			opts.OnProgress(current)
-		}
-		last = &current
-		return !restores || isRestoreTerminal(report.Restore.Phase)
-	})
-	if err != nil && errors.Is(waitCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
-		message := fmt.Sprintf("timed out after %.0fs waiting for the disk snapshot restore to finish", timeout.Seconds())
-		if last != nil {
-			message += " (last phase: " + last.Phase + ")"
-		}
-		return last, errors.New(message)
-	}
-	return last, err
-}
-
 // restoreOverSignaling sends the request as a restoreSnapshot command, which
 // every instance takes. Progress arrives as restoreSnapshotProgress before the
 // result.
-func (c *Client) restoreOverSignaling(ctx context.Context, params snapshotRequest, onProgress func(SnapshotProgress)) (*SnapshotProgress, error) {
+func (c *Client) restoreOverSignaling(ctx context.Context, params daemonsnapshot.DesktopRequest, onProgress func(SnapshotProgress)) (*SnapshotProgress, error) {
 	id := control.ID()
 	var mu sync.Mutex
 	var last *SnapshotProgress

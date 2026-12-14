@@ -55,6 +55,12 @@ encrypts the save and decrypts the restore; Limrun stores no copy, so a lost key
 makes the snapshot unreadable. The instance reports that save in
 `Status.Snapshot.Save`.
 
+A Windows disk snapshot works the same way, as an asset of kind
+`WindowsSnapshot` (`AssetListParamsKindFilterWindowsSnapshot`) that restores only
+onto an image of the same Windows build and lineage, named by
+`Metadata.CompatKey`. The Windows client's `RestoreSnapshot` answers
+`windows.ErrSnapshotsUnavailable` on an image that keeps no snapshots.
+
 ## Instance clients
 
 Pass a ready instance to its service's `CreateClient` method. For an API URL and

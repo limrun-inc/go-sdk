@@ -227,6 +227,10 @@ type WindowsInstanceStatus struct {
 	//     instances that failed to get ready during creation. See errorMessage for
 	//     details when available.
 	TerminationReason string `json:"terminationReason"`
+	// The disk snapshot save the instance runs when it terminates, under the key a
+	// client gave the guest client's RestoreSnapshot. Absent until the instance is
+	// deleted.
+	Snapshot WindowsInstanceStatusSnapshot `json:"snapshot"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
 		StreamToken respjson.Field
@@ -237,6 +241,7 @@ type WindowsInstanceStatus struct {
 		EndpointWebSocketURL respjson.Field
 		ErrorMessage         respjson.Field
 		TerminationReason    respjson.Field
+		Snapshot             respjson.Field
 		ExtraFields          map[string]respjson.Field
 		raw                  string
 	} `json:"-"`
@@ -246,6 +251,22 @@ type WindowsInstanceStatus struct {
 func (r WindowsInstanceStatus) RawJSON() string { return r.JSON.raw }
 func (r *WindowsInstanceStatus) UnmarshalJSON(data []byte) error {
 	return apijson.UnmarshalRoot(data, r)
+}
+
+// WindowsInstanceStatusSnapshot is the disk snapshot save a Windows instance runs
+// when it terminates.
+type WindowsInstanceStatusSnapshot struct {
+	// The save requested at termination. Absent until the instance is deleted.
+	Save *WindowsInstanceStatusSnapshotSave `json:"save,omitempty"`
+}
+
+type WindowsInstanceStatusSnapshotSave struct {
+	// Known values: "requested", "quiescing", "archiving", "uploading",
+	// "published", "skipped", "failed", "timed_out". New values may be added over
+	// time.
+	Phase   string `json:"phase"`
+	Reason  string `json:"reason,omitempty"`
+	Message string `json:"message,omitempty"`
 }
 
 type WindowsInstanceNewParams struct {
