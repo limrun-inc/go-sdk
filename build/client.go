@@ -93,17 +93,14 @@ func (c *DaemonClient) Sync(ctx context.Context, local string, opts *SyncOptions
 		watch = *opts.Watch
 	}
 	nested := true
-	additional := opts.Ignore
+	var builtinExcludes func(string) bool
 	if c.platform == "gradle" {
-		additional = func(p string) bool {
+		builtinExcludes = func(p string) bool {
 			trimmed := strings.TrimSuffix(p, "/")
-			if filepath.Base(trimmed) == "local.properties" || trimmed == ".gradle" || trimmed == ".kotlin" || trimmed == "build" {
-				return true
-			}
-			return opts.Ignore != nil && opts.Ignore(p)
+			return filepath.Base(trimmed) == "local.properties" || trimmed == ".gradle" || trimmed == ".kotlin" || trimmed == "build"
 		}
 	}
-	ignore, err := syncfolder.CreateIgnore(local, syncfolder.IgnoreOptions{BasisCacheDir: cache, XcodeDefaults: c.platform == "xcode", NestedGitignore: &nested, Additional: additional, Include: opts.Include, Log: c.options.Log})
+	ignore, err := syncfolder.CreateIgnore(local, syncfolder.IgnoreOptions{BasisCacheDir: cache, XcodeDefaults: c.platform == "xcode", NestedGitignore: &nested, Additional: opts.Ignore, BuiltinExcludes: builtinExcludes, Include: opts.Include, Log: c.options.Log})
 	if err != nil {
 		return nil, err
 	}
