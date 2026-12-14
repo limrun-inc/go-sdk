@@ -59,7 +59,8 @@ A Windows disk snapshot works the same way, as an asset of kind
 `WindowsSnapshot` (`AssetListParamsKindFilterWindowsSnapshot`) that restores only
 onto an image of the same Windows build and lineage, named by
 `Metadata.CompatKey`. The Windows client's `RestoreSnapshot` answers
-`windows.ErrSnapshotsUnavailable` on an image that keeps no snapshots.
+`windows.ErrSnapshotsUnavailable` on an image that keeps no snapshots, or an
+instance that is gone.
 
 ## Instance clients
 

@@ -40,9 +40,10 @@ type RestoreSnapshotOptions struct {
 // SnapshotProgress is a restore's progress, as the instance reports it.
 type SnapshotProgress = daemonsnapshot.DesktopProgress
 
-// ErrSnapshotsUnavailable means RestoreSnapshot reached an instance whose image
-// keeps no disk snapshots. Nothing was restored, and the instance saves nothing.
-var ErrSnapshotsUnavailable = errors.New("this Windows instance keeps no disk snapshots: its image does not support them")
+// ErrSnapshotsUnavailable means the instance answered the snapshot request with
+// 404: its image keeps no disk snapshots, or the instance is gone. Nothing was
+// restored, and the instance saves nothing.
+var ErrSnapshotsUnavailable = errors.New("this Windows instance takes no disk snapshot requests: its image keeps no snapshots, or the instance is gone")
 
 // RestoreSnapshot restores a disk snapshot into the guest and sets the key the
 // instance saves under when it terminates. A snapshot is an asset of kind

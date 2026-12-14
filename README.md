@@ -252,8 +252,8 @@ progress, err := guest.RestoreSnapshot(ctx, windows.RestoreSnapshotOptions{
 })
 ```
 
-`EncryptionKey` works as on macOS. An image that keeps no snapshots answers
-`windows.ErrSnapshotsUnavailable`.
+`EncryptionKey` works as on macOS. An image that keeps no snapshots, or an instance
+that is gone, answers `windows.ErrSnapshotsUnavailable`.
 
 ### Add headers to a macOS guest's requests
 
