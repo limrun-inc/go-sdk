@@ -84,7 +84,7 @@ func (r *AssetService) GetOrNew(ctx context.Context, body AssetGetOrNewParams, o
 
 type Asset struct {
 	ID string `json:"id" api:"required"`
-	// Any of "App", "Keychain", "MacOSSnapshot".
+	// Any of "App", "Keychain", "MacOSSnapshot", "WindowsSnapshot".
 	Kind AssetKind `json:"kind" api:"required"`
 	Name string    `json:"name" api:"required"`
 	// Human-readable display name for the asset. If not set, the name should be used.
@@ -106,8 +106,8 @@ type Asset struct {
 	Platform          AssetPlatform `json:"platform"`
 	SignedDownloadURL string        `json:"signedDownloadUrl"`
 	SignedUploadURL   string        `json:"signedUploadUrl"`
-	// What a kind records about its file. A MacOSSnapshot records the macOS build
-	// it restores onto.
+	// What a kind records about its file. A MacOSSnapshot or WindowsSnapshot
+	// records the guest it restores onto.
 	Metadata AssetMetadata `json:"metadata"`
 	// SHA-256 of the uploaded file, for assets uploaded in parts.
 	Sha256    string `json:"sha256"`
@@ -142,9 +142,11 @@ func (r *Asset) UnmarshalJSON(data []byte) error {
 }
 
 // AssetMetadata is what an asset's kind records about its file. A MacOSSnapshot
-// asset, a macOS instance's saved changes, sets every field.
+// or WindowsSnapshot asset, a desktop instance's saved changes, sets every field.
 type AssetMetadata struct {
-	// The guest's macOS build. A snapshot restores only onto the same one.
+	// The guest a snapshot restores onto, and only onto: a macOS major version,
+	// such as macos-27, or a Windows build and image lineage, such as
+	// windows-26100-srv2025eval-202612.
 	CompatKey             string `json:"compatKey"`
 	Format                string `json:"format"`
 	UncompressedSizeBytes int64  `json:"uncompressedSizeBytes"`
@@ -169,9 +171,10 @@ func (r *AssetMetadata) UnmarshalJSON(data []byte) error {
 type AssetKind string
 
 const (
-	AssetKindApp           AssetKind = "App"
-	AssetKindKeychain      AssetKind = "Keychain"
-	AssetKindMacOSSnapshot AssetKind = "MacOSSnapshot"
+	AssetKindApp             AssetKind = "App"
+	AssetKindKeychain        AssetKind = "Keychain"
+	AssetKindMacOSSnapshot   AssetKind = "MacOSSnapshot"
+	AssetKindWindowsSnapshot AssetKind = "WindowsSnapshot"
 )
 
 // Deprecated: alias of platform, always mirrors it. Use platform instead.
@@ -197,7 +200,7 @@ const (
 
 type AssetGetOrNewResponse struct {
 	ID string `json:"id" api:"required"`
-	// Any of "App", "Keychain", "MacOSSnapshot".
+	// Any of "App", "Keychain", "MacOSSnapshot", "WindowsSnapshot".
 	Kind              AssetGetOrNewResponseKind `json:"kind" api:"required"`
 	Name              string                    `json:"name" api:"required"`
 	SignedDownloadURL string                    `json:"signedDownloadUrl" api:"required"`
@@ -232,9 +235,10 @@ func (r *AssetGetOrNewResponse) UnmarshalJSON(data []byte) error {
 type AssetGetOrNewResponseKind string
 
 const (
-	AssetGetOrNewResponseKindApp           AssetGetOrNewResponseKind = "App"
-	AssetGetOrNewResponseKindKeychain      AssetGetOrNewResponseKind = "Keychain"
-	AssetGetOrNewResponseKindMacOSSnapshot AssetGetOrNewResponseKind = "MacOSSnapshot"
+	AssetGetOrNewResponseKindApp             AssetGetOrNewResponseKind = "App"
+	AssetGetOrNewResponseKindKeychain        AssetGetOrNewResponseKind = "Keychain"
+	AssetGetOrNewResponseKindMacOSSnapshot   AssetGetOrNewResponseKind = "MacOSSnapshot"
+	AssetGetOrNewResponseKindWindowsSnapshot AssetGetOrNewResponseKind = "WindowsSnapshot"
 )
 
 type AssetGetOrNewResponsePlatform string
@@ -271,7 +275,7 @@ type AssetListParams struct {
 	NamePrefixFilter param.Opt[string] `query:"namePrefixFilter,omitzero" json:"-"`
 	// Filters assets by kind.
 	//
-	// Any of "App", "Keychain", "MacOSSnapshot".
+	// Any of "App", "Keychain", "MacOSSnapshot", "WindowsSnapshot".
 	KindFilter AssetListParamsKindFilter `query:"kindFilter,omitzero" json:"-"`
 	paramObj
 }
@@ -288,9 +292,10 @@ func (r AssetListParams) URLQuery() (v url.Values, err error) {
 type AssetListParamsKindFilter string
 
 const (
-	AssetListParamsKindFilterApp           AssetListParamsKindFilter = "App"
-	AssetListParamsKindFilterKeychain      AssetListParamsKindFilter = "Keychain"
-	AssetListParamsKindFilterMacOSSnapshot AssetListParamsKindFilter = "MacOSSnapshot"
+	AssetListParamsKindFilterApp             AssetListParamsKindFilter = "App"
+	AssetListParamsKindFilterKeychain        AssetListParamsKindFilter = "Keychain"
+	AssetListParamsKindFilterMacOSSnapshot   AssetListParamsKindFilter = "MacOSSnapshot"
+	AssetListParamsKindFilterWindowsSnapshot AssetListParamsKindFilter = "WindowsSnapshot"
 )
 
 type AssetGetParams struct {

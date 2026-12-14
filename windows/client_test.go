@@ -91,6 +91,20 @@ func guest(t *testing.T) (srv *httptest.Server, requests func() []recorded, sign
 		case "/trusted-cas":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"sha256":"abc"}` + "\n"))
+		case "/snapshot":
+			// A key of "plain" stands for an image that keeps no snapshots.
+			if m, _ := body.(map[string]any); m["key"] == "plain" {
+				http.Error(w, "this instance keeps no disk snapshots", http.StatusNotFound)
+				return
+			}
+			if r.Method == http.MethodPost {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"restore":{"phase":"resolving"},"save":{"phase":"idle"}}`))
+				return
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("event: snapshot\ndata: {\"restore\":{\"phase\":\"downloading\",\"key\":\"my-pc\",\"bytes\":10,\"doneBytes\":4},\"save\":{\"phase\":\"idle\"}}\n\n" +
+				"event: snapshot\ndata: {\"restore\":{\"phase\":\"restored\",\"key\":\"my-pc\",\"matchKind\":\"prefix_hit\",\"bytes\":10,\"doneBytes\":10},\"save\":{\"phase\":\"idle\"}}\n\n"))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -276,6 +290,53 @@ func TestExecAndTrustedCAsGoOverHTTP(t *testing.T) {
 		{"POST", "/agent/exec", "Bearer control", "application/json", map[string]any{"command": "Get-Date"}},
 		{"POST", "/agent/exec", "Bearer control", "application/json", map[string]any{"command": "fail"}},
 		{"POST", "/trusted-cas", "Bearer control", "application/x-pem-file", "-----BEGIN CERTIFICATE-----"},
+	}
+	if got := requests(); !reflect.DeepEqual(got, want) {
+		t.Errorf("requests = %+v, want %+v", got, want)
+	}
+	if got := signals(); len(got) != 0 {
+		t.Errorf("signals = %v, want none", got)
+	}
+}
+
+func TestRestoreSnapshotFollowsTheInstancesStream(t *testing.T) {
+	ctx := context.Background()
+	srv, requests, signals := guest(t)
+	c := connect(t, srv.URL)
+
+	var progress []windows.SnapshotProgress
+	restored, err := c.RestoreSnapshot(ctx, windows.RestoreSnapshotOptions{
+		Key:           "my-pc",
+		RestoreKeys:   []string{"my-pc", "base-"},
+		EncryptionKey: "a2V5",
+		ExcludePaths:  []string{`~\**\node_modules`},
+		OnProgress:    func(p windows.SnapshotProgress) { progress = append(progress, p) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *restored != (windows.SnapshotProgress{Phase: "restored", Key: "my-pc", MatchKind: "prefix_hit", TotalBytes: 10, DoneBytes: 10}) {
+		t.Errorf("restored = %+v", restored)
+	}
+	wantProgress := []windows.SnapshotProgress{
+		{Phase: "resolving"},
+		{Phase: "downloading", Key: "my-pc", TotalBytes: 10, DoneBytes: 4},
+		{Phase: "restored", Key: "my-pc", MatchKind: "prefix_hit", TotalBytes: 10, DoneBytes: 10},
+	}
+	if !reflect.DeepEqual(progress, wantProgress) {
+		t.Errorf("progress = %+v, want %+v", progress, wantProgress)
+	}
+	// An image that keeps no snapshots answers the request with 404.
+	if got, err := c.RestoreSnapshot(ctx, windows.RestoreSnapshotOptions{Key: "plain"}); !errors.Is(err, windows.ErrSnapshotsUnavailable) || got != nil {
+		t.Fatalf("RestoreSnapshot on an image without snapshots = %+v, %v", got, err)
+	}
+
+	want := []recorded{
+		{"POST", "/snapshot", "Bearer control", "application/json", map[string]any{
+			"key": "my-pc", "restoreKeys": []any{"my-pc", "base-"}, "encryptionKey": "a2V5", "excludePaths": []any{`~\**\node_modules`},
+		}},
+		{"GET", "/snapshot", "Bearer control", "", nil},
+		{"POST", "/snapshot", "Bearer control", "application/json", map[string]any{"key": "plain"}},
 	}
 	if got := requests(); !reflect.DeepEqual(got, want) {
 		t.Errorf("requests = %+v, want %+v", got, want)
