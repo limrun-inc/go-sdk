@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/limrun-inc/go-sdk/internal/direct"
-	"github.com/limrun-inc/go-sdk/internal/proxy"
 )
 
 // ErrAppProfilingUnavailable reports that the instance answered 404 to a stack
@@ -111,24 +110,19 @@ func (c *Client) MemoryReport(ctx context.Context, opts *MemoryReportOptions) (*
 	return &report, nil
 }
 
-// SampleAppStacks is Client.SampleStacks with only the instance's API URL and
+// SampleStacks is Client.SampleStacks with only the instance's API URL and
 // token: it makes the same HTTP call without dialing the WebSocket NewClient
-// opens.
-func SampleAppStacks(ctx context.Context, apiURL, token string, opts *SampleStacksOptions) (*StackSample, error) {
-	return httpOnlyClient(apiURL, token).SampleStacks(ctx, opts)
+// opens. It takes the same Options as NewClient.
+func SampleStacks(ctx context.Context, apiURL, token string, opts *SampleStacksOptions, clientOpts ...Option) (*StackSample, error) {
+	return newClient(apiURL, token, clientOpts...).SampleStacks(ctx, opts)
 }
 
-// ReportAppMemory is Client.MemoryReport with only the instance's API URL and
+// ReportMemory is Client.MemoryReport with only the instance's API URL and
 // token: it makes the same HTTP call without dialing the WebSocket NewClient
-// opens.
-func ReportAppMemory(ctx context.Context, apiURL, token string, opts *MemoryReportOptions) (*MemoryReport, error) {
-	return httpOnlyClient(apiURL, token).MemoryReport(ctx, opts)
-}
-
-// httpOnlyClient is an unconnected Client with NewClient's HTTP defaults, for
-// operations that need no WebSocket.
-func httpOnlyClient(apiURL, token string) *Client {
-	return &Client{apiURL: apiURL, token: token, httpClient: proxy.Client()}
+// opens. It takes the same Options as NewClient. MemoryReport names the result
+// type, so this call cannot share the method's name.
+func ReportMemory(ctx context.Context, apiURL, token string, opts *MemoryReportOptions, clientOpts ...Option) (*MemoryReport, error) {
+	return newClient(apiURL, token, clientOpts...).MemoryReport(ctx, opts)
 }
 
 // profileApp posts to one of the instance's profiling operations. The instance

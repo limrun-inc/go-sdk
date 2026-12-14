@@ -106,9 +106,14 @@ func TestProfilingRefusalCarriesTheInstanceMessage(t *testing.T) {
 
 // The standalone calls make the HTTP request alone; a dial would ask for /signaling first.
 func TestStandaloneProfilingCallsDialNoWebSocket(t *testing.T) {
-	var paths []string
+	// The default HTTP client honours proxy variables, which would take the loopback request elsewhere.
+	for _, v := range []string{"http_proxy", "https_proxy", "no_proxy", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"} {
+		t.Setenv(v, "")
+	}
+	var requests []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		paths = append(paths, r.URL.Path)
+		data, _ := io.ReadAll(r.Body)
+		requests = append(requests, r.Method+" "+r.URL.Path+" "+string(data))
 		if r.Header.Get("Authorization") != "Bearer t" {
 			t.Errorf("Authorization = %q", r.Header.Get("Authorization"))
 		}
@@ -116,15 +121,19 @@ func TestStandaloneProfilingCallsDialNoWebSocket(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	sample, err := SampleAppStacks(context.Background(), srv.URL, "t", nil)
+	sample, err := SampleStacks(context.Background(), srv.URL, "t", &SampleStacksOptions{BundleID: "com.example.app"})
 	if err != nil || sample.PID != 7 {
-		t.Fatalf("SampleAppStacks = %+v, %v", sample, err)
+		t.Fatalf("SampleStacks = %+v, %v", sample, err)
 	}
-	report, err := ReportAppMemory(context.Background(), srv.URL, "t", nil)
+	report, err := ReportMemory(context.Background(), srv.URL, "t", nil, WithHTTPClient(http.DefaultClient))
 	if err != nil || report.PID != 7 {
-		t.Fatalf("ReportAppMemory = %+v, %v", report, err)
+		t.Fatalf("ReportMemory = %+v, %v", report, err)
 	}
-	if got := strings.Join(paths, ","); got != "/performance/stacks,/performance/memory" {
-		t.Fatalf("paths = %s", got)
+	want := []string{
+		`POST /performance/stacks {"bundleId":"com.example.app","durationSeconds":5}`,
+		`POST /performance/memory {}`,
+	}
+	if strings.Join(requests, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("requests = %q, want %q", requests, want)
 	}
 }
