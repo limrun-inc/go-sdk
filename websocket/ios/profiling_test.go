@@ -103,3 +103,28 @@ func TestProfilingRefusalCarriesTheInstanceMessage(t *testing.T) {
 		t.Fatalf("error = %v, want the instance message and status", err)
 	}
 }
+
+// The standalone calls make the HTTP request alone; a dial would ask for /signaling first.
+func TestStandaloneProfilingCallsDialNoWebSocket(t *testing.T) {
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		if r.Header.Get("Authorization") != "Bearer t" {
+			t.Errorf("Authorization = %q", r.Header.Get("Authorization"))
+		}
+		_, _ = io.WriteString(w, `{"bundleId":"com.example.app","pid":7}`)
+	}))
+	t.Cleanup(srv.Close)
+
+	sample, err := SampleAppStacks(context.Background(), srv.URL, "t", nil)
+	if err != nil || sample.PID != 7 {
+		t.Fatalf("SampleAppStacks = %+v, %v", sample, err)
+	}
+	report, err := ReportAppMemory(context.Background(), srv.URL, "t", nil)
+	if err != nil || report.PID != 7 {
+		t.Fatalf("ReportAppMemory = %+v, %v", report, err)
+	}
+	if got := strings.Join(paths, ","); got != "/performance/stacks,/performance/memory" {
+		t.Fatalf("paths = %s", got)
+	}
+}
