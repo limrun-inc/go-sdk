@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.26.0](https://github.com/limrun-inc/go-sdk/compare/v0.25.1...v0.26.0) (2026-12-14)
+
+
+### Features
+
+* **windows:** match an empty Value and list the text actions ([#115](https://github.com/limrun-inc/go-sdk/issues/115)) ([ae0e9ad](https://github.com/limrun-inc/go-sdk/commit/ae0e9ad0e3f82284eeb2f7256785d5e0b23dcb89))
+
+
+### Bug Fixes
+
+* **syncfolder:** warn when an ignore pattern drops a file tracked in git ([#118](https://github.com/limrun-inc/go-sdk/issues/118)) ([53a28e9](https://github.com/limrun-inc/go-sdk/commit/53a28e936e37e4c78081ca600b3edf6589389b15))
+
 ## [0.25.1](https://github.com/limrun-inc/go-sdk/compare/v0.25.0...v0.25.1) (2026-12-12)
 
 
