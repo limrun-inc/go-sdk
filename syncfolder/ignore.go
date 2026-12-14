@@ -16,8 +16,9 @@ type IgnoreOptions struct {
 	XcodeDefaults       bool
 	NestedGitignore     *bool
 	Additional, Include func(string) bool
-	// BuiltinExcludes holds the caller's own default excludes, such as Gradle's root build/.
-	// Include overrides them, and they never trigger the tracked-file warning Additional gives.
+	// BuiltinExcludes holds the caller's own default excludes, such as Gradle's root build/ and local.properties.
+	// They stay out of Additional because its tracked-file warning fires once: a tracked local.properties would
+	// use it up and hide a real mistake like `.build`. Include overrides them.
 	BuiltinExcludes func(string) bool
 	Log             func(string, string)
 }
@@ -102,15 +103,15 @@ func CreateIgnore(root string, opts IgnoreOptions) (func(string) bool, error) {
 			if !warnedAdditional && tracked[trimmed] {
 				warnedAdditional = true
 				if opts.Log != nil {
-					opts.Log("warn", fmt.Sprintf("Ignore pattern is dropping %q, which is tracked in git, so it will not sync. A regular expression is unanchored: '.' matches any character and the match can start anywhere in the path. Escape dots and anchor it, for example `^\\.next/`. Later tracked paths dropped by an ignore pattern are not reported.", trimmed))
+					opts.Log("warn", fmt.Sprintf("An ignore pattern is dropping '%s', which is tracked in git, so it will not sync. If that is not intended: ignore patterns are unanchored regular expressions, so '.' matches any character and a match can start anywhere in the path. Escape dots and anchor the pattern, for example '^\\.build/'.", trimmed))
 				}
 			}
 			return true
 		}
-		parts := strings.Split(trimmed, "/")
 		if opts.BuiltinExcludes != nil && opts.BuiltinExcludes(normalized) {
 			return true
 		}
+		parts := strings.Split(trimmed, "/")
 		for _, part := range parts {
 			if part == ".git" || part == ".DS_Store" {
 				return true

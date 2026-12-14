@@ -113,7 +113,7 @@ func TestIgnoreWarnsOnceWhenAdditionalDropsTrackedFile(t *testing.T) {
 	if !fn("android/build.gradle.kts") || !fn("android/app/build.gradle.kts") {
 		t.Fatal("expected --ignore to drop both build.gradle.kts files")
 	}
-	if len(warnings) != 1 || !strings.Contains(warnings[0], `"android/build.gradle.kts", which is tracked in git`) {
+	if len(warnings) != 1 || !strings.Contains(warnings[0], `'android/build.gradle.kts', which is tracked in git`) {
 		t.Fatalf("warnings=%v", warnings)
 	}
 }
