@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.0](https://github.com/limrun-inc/go-sdk/compare/v0.26.0...v0.27.0) (2026-12-14)
+
+
+### Features
+
+* **windows:** disk snapshots on Windows instances ([#119](https://github.com/limrun-inc/go-sdk/issues/119)) ([8d329ed](https://github.com/limrun-inc/go-sdk/commit/8d329ed3fee2a2d489c5ea8746bfdff9e38d88f9))
+
 ## [0.26.0](https://github.com/limrun-inc/go-sdk/compare/v0.25.1...v0.26.0) (2026-12-14)
 
 
