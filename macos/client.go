@@ -9,6 +9,7 @@
 package macos
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -290,7 +291,8 @@ type SnapshotProgress = daemonsnapshot.DesktopProgress
 // request over signaling instead.
 func (c *Client) RestoreSnapshot(ctx context.Context, opts RestoreSnapshotOptions) (*SnapshotProgress, error) {
 	request := daemonsnapshot.DesktopRequest{Key: opts.Key, RestoreKeys: opts.RestoreKeys, EncryptionKey: opts.EncryptionKey, ExcludePaths: opts.ExcludePaths}
-	progress, err := daemonsnapshot.RestoreDesktop(ctx, c.http, request, opts.OnProgress, opts.Timeout)
+	// Past limacvm's own fifteen-minute bound on a restore.
+	progress, err := daemonsnapshot.RestoreDesktop(ctx, c.http, request, opts.OnProgress, cmp.Or(opts.Timeout, 20*time.Minute))
 	if !errors.Is(err, daemonsnapshot.ErrUnavailable) {
 		return progress, err
 	}

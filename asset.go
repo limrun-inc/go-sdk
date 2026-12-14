@@ -146,7 +146,7 @@ func (r *Asset) UnmarshalJSON(data []byte) error {
 type AssetMetadata struct {
 	// The guest a snapshot restores onto, and only onto: a macOS major version,
 	// such as macos-27, or a Windows build and image lineage, such as
-	// windows-26100-1.
+	// windows-26100-srv2025eval-202612.
 	CompatKey             string `json:"compatKey"`
 	Format                string `json:"format"`
 	UncompressedSizeBytes int64  `json:"uncompressedSizeBytes"`

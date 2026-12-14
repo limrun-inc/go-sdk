@@ -1,6 +1,7 @@
 package windows
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"time"
@@ -31,8 +32,8 @@ type RestoreSnapshotOptions struct {
 	// OnProgress is called once per distinct state, and again as the download
 	// progresses.
 	OnProgress func(SnapshotProgress)
-	// Timeout bounds the wait for the restore to end. It defaults to twenty
-	// minutes, past the instance's own fifteen-minute bound.
+	// Timeout bounds the wait for the restore to end. It defaults to thirty-five
+	// minutes, past the instance's own thirty-minute bound.
 	Timeout time.Duration
 }
 
@@ -59,7 +60,7 @@ var ErrSnapshotsUnavailable = errors.New("this Windows instance keeps no disk sn
 // every event, with byte counts while downloading.
 func (c *Client) RestoreSnapshot(ctx context.Context, opts RestoreSnapshotOptions) (*SnapshotProgress, error) {
 	request := daemonsnapshot.DesktopRequest{Key: opts.Key, RestoreKeys: opts.RestoreKeys, EncryptionKey: opts.EncryptionKey, ExcludePaths: opts.ExcludePaths}
-	progress, err := daemonsnapshot.RestoreDesktop(ctx, c.http, request, opts.OnProgress, opts.Timeout)
+	progress, err := daemonsnapshot.RestoreDesktop(ctx, c.http, request, opts.OnProgress, cmp.Or(opts.Timeout, 35*time.Minute))
 	if errors.Is(err, daemonsnapshot.ErrUnavailable) {
 		return nil, ErrSnapshotsUnavailable
 	}

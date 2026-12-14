@@ -87,14 +87,11 @@ func isRestoreTerminal(phase string) bool {
 }
 
 // RestoreDesktop sends the request with POST /snapshot and follows the status
-// stream until the restore ends, calling onProgress once per distinct state.
-// It returns ErrUnavailable when the instance has no POST /snapshot. A timeout
-// of zero waits twenty minutes, past the instance's own fifteen-minute bound.
+// stream until the restore ends or timeout passes, calling onProgress once per
+// distinct state. It returns ErrUnavailable when the instance has no POST
+// /snapshot.
 func RestoreDesktop(ctx context.Context, c direct.Client, request DesktopRequest, onProgress func(DesktopProgress), timeout time.Duration) (*DesktopProgress, error) {
 	restores := len(request.RestoreKeys) > 0 || request.Key != ""
-	if timeout == 0 {
-		timeout = 20 * time.Minute
-	}
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var last *DesktopProgress
