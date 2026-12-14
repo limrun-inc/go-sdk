@@ -17,8 +17,8 @@ type IgnoreOptions struct {
 	NestedGitignore     *bool
 	Additional, Include func(string) bool
 	// BuiltinExcludes holds the caller's own default excludes, such as Gradle's root build/ and local.properties.
-	// They stay out of Additional because its tracked-file warning fires once: a tracked local.properties would
-	// use it up and hide a real mistake like `.build`. Include overrides them.
+	// They are never the user's mistake, so unlike Additional they drop tracked paths without a warning.
+	// Include overrides them.
 	BuiltinExcludes func(string) bool
 	Log             func(string, string)
 }
@@ -103,7 +103,7 @@ func CreateIgnore(root string, opts IgnoreOptions) (func(string) bool, error) {
 			if !warnedAdditional && tracked[trimmed] {
 				warnedAdditional = true
 				if opts.Log != nil {
-					opts.Log("warn", fmt.Sprintf("An ignore pattern is dropping '%s', which is tracked in git, so it will not sync. If that is not intended: ignore patterns are unanchored regular expressions, so '.' matches any character and a match can start anywhere in the path. Escape dots and anchor the pattern, for example '^\\.build/'.", trimmed))
+					opts.Log("warn", fmt.Sprintf("An ignore pattern is dropping '%s', which is tracked in git, so it will not sync. If that is not intended, check the pattern: a regular expression is unanchored, so '.' matches any character and a match can start anywhere in the path. Escape dots and anchor it, for example '^\\.build/'.", trimmed))
 				}
 			}
 			return true
