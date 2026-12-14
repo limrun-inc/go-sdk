@@ -110,6 +110,21 @@ func (c *Client) MemoryReport(ctx context.Context, opts *MemoryReportOptions) (*
 	return &report, nil
 }
 
+// SampleStacks is Client.SampleStacks with only the instance's API URL and
+// token: it makes the same HTTP call without dialing the WebSocket NewClient
+// opens. It takes the same Options as NewClient.
+func SampleStacks(ctx context.Context, apiURL, token string, opts *SampleStacksOptions, clientOpts ...Option) (*StackSample, error) {
+	return newClient(apiURL, token, clientOpts...).SampleStacks(ctx, opts)
+}
+
+// ReportMemory is Client.MemoryReport with only the instance's API URL and
+// token: it makes the same HTTP call without dialing the WebSocket NewClient
+// opens. It takes the same Options as NewClient. MemoryReport names the result
+// type, so this call cannot share the method's name.
+func ReportMemory(ctx context.Context, apiURL, token string, opts *MemoryReportOptions, clientOpts ...Option) (*MemoryReport, error) {
+	return newClient(apiURL, token, clientOpts...).MemoryReport(ctx, opts)
+}
+
 // profileApp posts to one of the instance's profiling operations. The instance
 // ends a tool that overruns serverSeconds; the extra ten seconds let its own
 // answer arrive before this side gives up.
