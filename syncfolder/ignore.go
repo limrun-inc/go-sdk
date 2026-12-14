@@ -16,7 +16,10 @@ type IgnoreOptions struct {
 	XcodeDefaults       bool
 	NestedGitignore     *bool
 	Additional, Include func(string) bool
-	Log                 func(string, string)
+	// BuiltinExcludes holds the caller's own default excludes, such as Gradle's root build/.
+	// Include overrides them, and they never trigger the tracked-file warning Additional gives.
+	BuiltinExcludes func(string) bool
+	Log             func(string, string)
 }
 type ignoreRule struct {
 	pattern       *regexp.Regexp
@@ -56,6 +59,8 @@ func CreateIgnore(root string, opts IgnoreOptions) (func(string) bool, error) {
 	}
 	rules := map[string][]ignoreRule{}
 	warned := map[string]bool{}
+	// Additional hides which pattern matched, so only its first tracked drop is reported.
+	warnedAdditional := false
 	var mu sync.Mutex
 	load := func(dir string) []ignoreRule {
 		if r, ok := rules[dir]; ok {
@@ -92,10 +97,20 @@ func CreateIgnore(root string, opts IgnoreOptions) (func(string) bool, error) {
 		if opts.Include != nil && opts.Include(normalized) {
 			return false
 		}
+		// A regex like `.build` also matches `android/build.gradle.kts`, so dropping a tracked path is reported.
 		if opts.Additional != nil && opts.Additional(normalized) {
+			if !warnedAdditional && tracked[trimmed] {
+				warnedAdditional = true
+				if opts.Log != nil {
+					opts.Log("warn", fmt.Sprintf("Ignore pattern is dropping %q, which is tracked in git, so it will not sync. A regular expression is unanchored: '.' matches any character and the match can start anywhere in the path. Escape dots and anchor it, for example `^\\.next/`. Later tracked paths dropped by an ignore pattern are not reported.", trimmed))
+				}
+			}
 			return true
 		}
 		parts := strings.Split(trimmed, "/")
+		if opts.BuiltinExcludes != nil && opts.BuiltinExcludes(normalized) {
+			return true
+		}
 		for _, part := range parts {
 			if part == ".git" || part == ".DS_Store" {
 				return true
