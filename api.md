@@ -18,6 +18,7 @@ Create a client with `limrun.NewClient()`. It reads `LIM_API_KEY` and
 | `GradleInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete`, `CreateClient`, `ListBuildLogs`, `GetSnapshot`, `BindSnapshotKey`, `FollowSnapshot` |
 | `MacosInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete`, `CreateClient`, `CreateClientWithCredentials` |
 | `WindowsInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete`, `CreateClient`, `CreateClientWithCredentials` |
+| `LinuxChromeInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete` |
 | `Assets` | `List`, `Get`, `GetOrNew`, `GetOrUpload`, `Update`, `CreateUploadURL`, `Delete` |
 | `AccessTokens` | `New`, `Revoke` |
 | `XcodeSnapshots`, `IosSnapshots`, `GradleSnapshots` | `List`, `Get`, `Delete`, scoped by organization |
@@ -61,6 +62,10 @@ onto an image of the same Windows build and lineage, named by
 `Metadata.CompatKey`. The Windows client's `RestoreSnapshot` answers
 `windows.ErrSnapshotsUnavailable` on an image that keeps no snapshots, or an
 instance that is gone.
+
+A Linux Chrome instance is one Chrome browser on Linux and has no client
+package. Connect a DevTools protocol client to the WebSocket at
+`<Status.APIURL>/cdp` with `Status.Token` as a Bearer `Authorization` header.
 
 ## Instance clients
 

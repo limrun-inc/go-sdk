@@ -16,20 +16,21 @@ import (
 // interacting with the limrun API. You should not instantiate this client
 // directly, and instead use the [NewClient] method instead.
 type Client struct {
-	Options          []option.RequestOption
-	AccessTokens     AccessTokenService
-	AndroidInstances AndroidInstanceService
-	Assets           AssetService
-	IosInstances     IosInstanceService
-	XcodeInstances   XcodeInstanceService
-	GradleInstances  GradleInstanceService
-	MacosInstances   MacosInstanceService
-	WindowsInstances WindowsInstanceService
-	XcodeSnapshots   XcodeSnapshotService
-	IosSnapshots     IosSnapshotService
-	GradleSnapshots  GradleSnapshotService
-	Analytics        AnalyticsService
-	SupportTickets   SupportTicketService
+	Options              []option.RequestOption
+	AccessTokens         AccessTokenService
+	AndroidInstances     AndroidInstanceService
+	Assets               AssetService
+	IosInstances         IosInstanceService
+	XcodeInstances       XcodeInstanceService
+	GradleInstances      GradleInstanceService
+	MacosInstances       MacosInstanceService
+	WindowsInstances     WindowsInstanceService
+	LinuxChromeInstances LinuxChromeInstanceService
+	XcodeSnapshots       XcodeSnapshotService
+	IosSnapshots         IosSnapshotService
+	GradleSnapshots      GradleSnapshotService
+	Analytics            AnalyticsService
+	SupportTickets       SupportTicketService
 }
 
 // DefaultClientOptions read from the environment (LIM_API_KEY, LIMRUN_BASE_URL).
@@ -73,6 +74,7 @@ func NewClient(opts ...option.RequestOption) (r Client) {
 	r.GradleInstances = NewGradleInstanceService(opts...)
 	r.MacosInstances = NewMacosInstanceService(opts...)
 	r.WindowsInstances = NewWindowsInstanceService(opts...)
+	r.LinuxChromeInstances = NewLinuxChromeInstanceService(opts...)
 	r.XcodeSnapshots = NewXcodeSnapshotService(opts...)
 	r.IosSnapshots = NewIosSnapshotService(opts...)
 	r.GradleSnapshots = NewGradleSnapshotService(opts...)

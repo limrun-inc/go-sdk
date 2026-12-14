@@ -1,0 +1,475 @@
+package limrun
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
+	"time"
+
+	"github.com/limrun-inc/go-sdk/internal/apijson"
+	"github.com/limrun-inc/go-sdk/internal/apiquery"
+	"github.com/limrun-inc/go-sdk/internal/requestconfig"
+	"github.com/limrun-inc/go-sdk/option"
+	"github.com/limrun-inc/go-sdk/packages/pagination"
+	"github.com/limrun-inc/go-sdk/packages/param"
+	"github.com/limrun-inc/go-sdk/packages/respjson"
+)
+
+// LinuxChromeInstanceService contains methods and other services that help with
+// interacting with the limrun API.
+//
+// A Linux Chrome instance is one Chrome browser on Linux. Scripts drive it through
+// the DevTools protocol at `<Status.APIURL>/cdp`.
+//
+// Note, unlike clients, this service does not read variables from the environment
+// automatically. You should not instantiate this service directly, and instead use
+// the [NewLinuxChromeInstanceService] method instead.
+type LinuxChromeInstanceService struct {
+	Options []option.RequestOption
+}
+
+// NewLinuxChromeInstanceService generates a new service that applies the given options
+// to each request. These options are applied after the parent client's options (if
+// there is one), and before any request-specific options.
+func NewLinuxChromeInstanceService(opts ...option.RequestOption) (r LinuxChromeInstanceService) {
+	r = LinuxChromeInstanceService{}
+	r.Options = opts
+	return
+}
+
+// Create a Linux Chrome instance
+func (r *LinuxChromeInstanceService) New(ctx context.Context, params LinuxChromeInstanceNewParams, opts ...option.RequestOption) (res *LinuxChromeInstance, err error) {
+	opts = slices.Concat(r.Options, opts)
+	path := "v1/linux_chrome_instances"
+	err = requestconfig.ExecuteNewRequest(ctx, http.MethodPost, path, params, &res, opts...)
+	return res, err
+}
+
+// List Linux Chrome instances
+func (r *LinuxChromeInstanceService) List(ctx context.Context, query LinuxChromeInstanceListParams, opts ...option.RequestOption) (res *pagination.Items[LinuxChromeInstance], err error) {
+	var raw *http.Response
+	opts = slices.Concat(r.Options, opts)
+	opts = append([]option.RequestOption{option.WithResponseInto(&raw)}, opts...)
+	path := "v1/linux_chrome_instances"
+	cfg, err := requestconfig.NewRequestConfig(ctx, http.MethodGet, path, query, &res, opts...)
+	if err != nil {
+		return nil, err
+	}
+	err = cfg.Execute()
+	if err != nil {
+		return nil, err
+	}
+	res.SetPageConfig(cfg, raw)
+	return res, nil
+}
+
+// List Linux Chrome instances
+func (r *LinuxChromeInstanceService) ListAutoPaging(ctx context.Context, query LinuxChromeInstanceListParams, opts ...option.RequestOption) *pagination.ItemsAutoPager[LinuxChromeInstance] {
+	return pagination.NewItemsAutoPager(r.List(ctx, query, opts...))
+}
+
+// Delete Linux Chrome instance with given ID
+func (r *LinuxChromeInstanceService) Delete(ctx context.Context, id string, opts ...option.RequestOption) (err error) {
+	opts = slices.Concat(r.Options, opts)
+	opts = append([]option.RequestOption{option.WithHeader("Accept", "*/*")}, opts...)
+	if id == "" {
+		err = errors.New("missing required id parameter")
+		return err
+	}
+	path := fmt.Sprintf("v1/linux_chrome_instances/%s", url.PathEscape(id))
+	err = requestconfig.ExecuteNewRequest(ctx, http.MethodDelete, path, nil, nil, opts...)
+	return err
+}
+
+// Get Linux Chrome instance with given ID
+func (r *LinuxChromeInstanceService) Get(ctx context.Context, id string, opts ...option.RequestOption) (res *LinuxChromeInstance, err error) {
+	opts = slices.Concat(r.Options, opts)
+	if id == "" {
+		err = errors.New("missing required id parameter")
+		return nil, err
+	}
+	path := fmt.Sprintf("v1/linux_chrome_instances/%s", url.PathEscape(id))
+	err = requestconfig.ExecuteNewRequest(ctx, http.MethodGet, path, nil, &res, opts...)
+	return res, err
+}
+
+// Update labels or delegated permissions of a live Linux Chrome instance. It
+// requires the ETag from a live Get in params.IfMatch.
+func (r *LinuxChromeInstanceService) Update(ctx context.Context, id string, params LinuxChromeInstanceUpdateParams, opts ...option.RequestOption) error {
+	if id == "" {
+		return errors.New("missing required id parameter")
+	}
+	opts = slices.Concat(r.Options, opts, []option.RequestOption{option.WithHeader("If-Match", params.IfMatch), option.WithHeader("Accept", "*/*")})
+	return requestconfig.ExecuteNewRequest(ctx, http.MethodPatch, "v1/linux_chrome_instances/"+url.PathEscape(id), params, nil, opts...)
+}
+
+type LinuxChromeInstance struct {
+	Metadata LinuxChromeInstanceMetadata `json:"metadata" api:"required"`
+	Spec     LinuxChromeInstanceSpec     `json:"spec" api:"required"`
+	Status   LinuxChromeInstanceStatus   `json:"status" api:"required"`
+	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
+	JSON struct {
+		Metadata    respjson.Field
+		Spec        respjson.Field
+		Status      respjson.Field
+		ExtraFields map[string]respjson.Field
+		raw         string
+	} `json:"-"`
+}
+
+// Returns the unmodified JSON received from the API
+func (r LinuxChromeInstance) RawJSON() string { return r.JSON.raw }
+func (r *LinuxChromeInstance) UnmarshalJSON(data []byte) error {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+type LinuxChromeInstanceMetadata struct {
+	ID             string            `json:"id" api:"required"`
+	CreatedAt      time.Time         `json:"createdAt" api:"required" format:"date-time"`
+	OrganizationID string            `json:"organizationId" api:"required"`
+	DisplayName    string            `json:"displayName"`
+	Labels         map[string]string `json:"labels"`
+	// Immutable name that works like a folder path. Absent for an instance created
+	// before names existed.
+	Name string `json:"name"`
+	// Time of the controller's termination event. Physical cleanup may follow.
+	TerminatedAt time.Time `json:"terminatedAt" format:"date-time"`
+	// Billing cutoff for a deletion requested while the region is unavailable.
+	// Absent for normal regional deletions.
+	TerminatingAt time.Time `json:"terminatingAt" format:"date-time"`
+	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
+	JSON struct {
+		ID             respjson.Field
+		CreatedAt      respjson.Field
+		OrganizationID respjson.Field
+		DisplayName    respjson.Field
+		Labels         respjson.Field
+		Name           respjson.Field
+		TerminatedAt   respjson.Field
+		TerminatingAt  respjson.Field
+		ExtraFields    map[string]respjson.Field
+		raw            string
+	} `json:"-"`
+}
+
+// Returns the unmodified JSON received from the API
+func (r LinuxChromeInstanceMetadata) RawJSON() string { return r.JSON.raw }
+func (r *LinuxChromeInstanceMetadata) UnmarshalJSON(data []byte) error {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+type LinuxChromeInstanceSpec struct {
+	InactivityTimeout string `json:"inactivityTimeout" api:"required" format:"duration"`
+	Region            string `json:"region" api:"required"`
+	// Maximum runtime regardless of activity.
+	HardTimeout string `json:"hardTimeout" format:"duration"`
+	// Current effective permissions. Present on live GETs; historical records may omit it.
+	Role LinuxChromeInstanceSpecRole `json:"role"`
+	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
+	JSON struct {
+		InactivityTimeout respjson.Field
+		Region            respjson.Field
+		HardTimeout       respjson.Field
+		Role              respjson.Field
+		ExtraFields       map[string]respjson.Field
+		raw               string
+	} `json:"-"`
+}
+
+// Returns the unmodified JSON received from the API
+func (r LinuxChromeInstanceSpec) RawJSON() string { return r.JSON.raw }
+func (r *LinuxChromeInstanceSpec) UnmarshalJSON(data []byte) error {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+type LinuxChromeInstanceSpecRole struct {
+	Permissions []string `json:"permissions"`
+	JSON        struct {
+		Permissions respjson.Field
+		ExtraFields map[string]respjson.Field
+		raw         string
+	} `json:"-"`
+}
+
+func (r LinuxChromeInstanceSpecRole) RawJSON() string { return r.JSON.raw }
+func (r *LinuxChromeInstanceSpecRole) UnmarshalJSON(data []byte) error {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+type LinuxChromeInstanceStatus struct {
+	// Any of "unknown", "creating", "assigned", "ready", "terminating", "terminated".
+	State string `json:"state" api:"required"`
+	// Base URL of the instance's API. The browser's DevTools protocol is a WebSocket
+	// at `<apiUrl>/cdp`, which takes `token` as a Bearer Authorization header.
+	APIURL string `json:"apiUrl"`
+	// The screen-streaming WebSocket.
+	EndpointWebSocketURL string `json:"endpointWebSocketUrl"`
+	ErrorMessage         string `json:"errorMessage"`
+	// A signed token that grants only streaming on this instance: it opens the
+	// screen-streaming WebSocket and nothing else, so a browser can hold it while
+	// `token` stays on your backend. Create, get and list return it to callers with
+	// full control of the instance; get and list only while the instance runs.
+	StreamToken string `json:"streamToken"`
+	// Machine-readable reason for instance termination. Present when state is
+	// "terminating" or "terminated". New values may be added over time, so treat any
+	// unrecognized value as "Unknown". Known values:
+	//
+	//   - "UserRequested": terminated by a delete request to the API.
+	//   - "InactivityTimeout": the timeout given in spec.inactivityTimeout elapsed.
+	//   - "HardTimeout": the timeout given in spec.hardTimeout elapsed.
+	//   - "CapacityTimeout": no instance was free when it was created, and none freed
+	//     up before its wait for capacity ended.
+	//   - "Unknown": terminated for a cause the platform did not attribute, including
+	//     instances that failed to get ready during creation. See errorMessage for
+	//     details when available.
+	TerminationReason string `json:"terminationReason"`
+	// A control token for this instance. Grants runtime access and reads, but cannot
+	// create, update, or delete instance records.
+	Token string `json:"token"`
+	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
+	JSON struct {
+		State                respjson.Field
+		APIURL               respjson.Field
+		EndpointWebSocketURL respjson.Field
+		ErrorMessage         respjson.Field
+		StreamToken          respjson.Field
+		TerminationReason    respjson.Field
+		Token                respjson.Field
+		ExtraFields          map[string]respjson.Field
+		raw                  string
+	} `json:"-"`
+}
+
+// Returns the unmodified JSON received from the API
+func (r LinuxChromeInstanceStatus) RawJSON() string { return r.JSON.raw }
+func (r *LinuxChromeInstanceStatus) UnmarshalJSON(data []byte) error {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+type LinuxChromeInstanceNewParams struct {
+	// Return a running instance instead of creating a new one when the request names
+	// it. With metadata.name, only the instance with exactly that name matches. With
+	// metadata.labels, the instance's labels must equal them exactly. A request with
+	// both needs both to match, and labels without a name search the folder the new
+	// instance would land in. A request with neither always creates. Reusing it
+	// requires control permission on that instance.
+	ReuseIfExists param.Opt[bool] `query:"reuseIfExists,omitzero" json:"-"`
+	// Return after the instance is ready to connect.
+	Wait     param.Opt[bool]                      `query:"wait,omitzero" json:"-"`
+	Metadata LinuxChromeInstanceNewParamsMetadata `json:"metadata,omitzero"`
+	Spec     LinuxChromeInstanceNewParamsSpec     `json:"spec,omitzero"`
+	paramObj
+}
+
+func (r LinuxChromeInstanceNewParams) MarshalJSON() (data []byte, err error) {
+	type shadow LinuxChromeInstanceNewParams
+	return param.MarshalObject(r, (*shadow)(&r))
+}
+func (r *LinuxChromeInstanceNewParams) UnmarshalJSON(data []byte) error {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+// URLQuery serializes [LinuxChromeInstanceNewParams]'s query parameters as
+// `url.Values`.
+func (r LinuxChromeInstanceNewParams) URLQuery() (v url.Values, err error) {
+	return apiquery.MarshalWithSettings(r, apiquery.QuerySettings{
+		ArrayFormat:  apiquery.ArrayQueryFormatComma,
+		NestedFormat: apiquery.NestedQueryFormatBrackets,
+	})
+}
+
+type LinuxChromeInstanceNewParamsMetadata struct {
+	DisplayName param.Opt[string] `json:"displayName,omitzero"`
+	// Immutable name that works like a folder path, for example u/u123/preview. A
+	// permission can target the name or a folder it lies in. Without one, the
+	// instance is named after its ID inside the caller's default folder: the
+	// person's home folder for a session or a personal API key, shared for an
+	// organization API key.
+	Name   param.Opt[string] `json:"name,omitzero"`
+	Labels map[string]string `json:"labels,omitzero"`
+	paramObj
+}
+
+func (r LinuxChromeInstanceNewParamsMetadata) MarshalJSON() (data []byte, err error) {
+	type shadow LinuxChromeInstanceNewParamsMetadata
+	return param.MarshalObject(r, (*shadow)(&r))
+}
+func (r *LinuxChromeInstanceNewParamsMetadata) UnmarshalJSON(data []byte) error {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+type LinuxChromeInstanceNewParamsSpec struct {
+	// Maximum runtime regardless of activity. Omit to use the organization default
+	// for this platform. Set to "0" to disable the hard timeout.
+	HardTimeout param.Opt[string] `json:"hardTimeout,omitzero" format:"duration"`
+	// After how many minutes of inactivity should the instance be terminated. The
+	// timer starts once the instance becomes ready. Example values 1m, 10m, 3h.
+	// Omitting this value or passing a non-positive duration uses the organization's
+	// Linux Chrome default.
+	InactivityTimeout param.Opt[string] `json:"inactivityTimeout,omitzero" format:"duration"`
+	// Where the instance will be created: a region name, a region group name, or a
+	// pipe-separated, ordered list of regions, each tried first in that order. If not
+	// given, the region is decided based on scheduling clues (client IP) and
+	// availability. A region is a preference, not a hard pin: the request always
+	// overflows to every other available region, ordered by proximity, when the
+	// preferred ones are full.
+	//
+	// Deprecated: a region is only a preference, not a hard pin; use Jurisdiction to
+	// constrain where the instance runs.
+	Region param.Opt[string] `json:"region,omitzero"`
+	// ClientLocation takes precedence over ClientIP regardless of clue order.
+	// ClientLocation requires clientLocation with both latitude and longitude. Without
+	// an explicit location or non-empty ClientIP, routing uses the request's
+	// geolocated coordinates, then the connecting client IP.
+	Clues []LinuxChromeInstanceNewParamsSpecClue `json:"clues,omitzero"`
+	// Restricts scheduling to regions in the given jurisdiction. Unlike region, this
+	// is a hard constraint: the request never overflows to a region outside the
+	// jurisdiction and fails when no region in the jurisdiction has capacity. A region
+	// belongs to a jurisdiction when its name starts with the jurisdiction prefix. A
+	// region preference pointing outside the jurisdiction is ignored.
+	//
+	// Any of "us", "eu", "as".
+	Jurisdiction string `json:"jurisdiction,omitzero"`
+	// Inline instance role. Omit for the organization's compatibility default.
+	Role LinuxChromeInstanceNewParamsSpecRole `json:"role,omitzero"`
+	paramObj
+}
+
+func (r LinuxChromeInstanceNewParamsSpec) MarshalJSON() (data []byte, err error) {
+	type shadow LinuxChromeInstanceNewParamsSpec
+	return param.MarshalObject(r, (*shadow)(&r))
+}
+func (r *LinuxChromeInstanceNewParamsSpec) UnmarshalJSON(data []byte) error {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func init() {
+	apijson.RegisterFieldValidator[LinuxChromeInstanceNewParamsSpec](
+		"jurisdiction", "us", "eu", "as",
+	)
+}
+
+type LinuxChromeInstanceNewParamsSpecRole struct {
+	// Asset permissions delegated by the creator. An empty array grants nothing.
+	Permissions []string `json:"permissions,omitzero"`
+	paramObj
+}
+
+func (r LinuxChromeInstanceNewParamsSpecRole) MarshalJSON() ([]byte, error) {
+	type shadow LinuxChromeInstanceNewParamsSpecRole
+	return param.MarshalObject(r, (*shadow)(&r))
+}
+
+// The property Kind is required.
+type LinuxChromeInstanceNewParamsSpecClue struct {
+	// Any of "ClientIP", "ClientLocation".
+	Kind     string            `json:"kind,omitzero" api:"required"`
+	ClientIP param.Opt[string] `json:"clientIp,omitzero"`
+	// Required for ClientLocation. Both coordinates must be finite and within their
+	// ranges. This location takes precedence over ClientIP.
+	ClientLocation *LinuxChromeInstanceNewParamsSpecClueClientLocation `json:"clientLocation,omitzero"`
+	paramObj
+}
+
+func (r LinuxChromeInstanceNewParamsSpecClue) MarshalJSON() (data []byte, err error) {
+	type shadow LinuxChromeInstanceNewParamsSpecClue
+	return param.MarshalObject(r, (*shadow)(&r))
+}
+func (r *LinuxChromeInstanceNewParamsSpecClue) UnmarshalJSON(data []byte) error {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func init() {
+	apijson.RegisterFieldValidator[LinuxChromeInstanceNewParamsSpecClue](
+		"kind", "ClientIP", "ClientLocation",
+	)
+}
+
+type LinuxChromeInstanceNewParamsSpecClueClientLocation struct {
+	// Latitude in decimal degrees, from -90 to 90 inclusive. Zero is valid.
+	Latitude float64 `json:"latitude" api:"required"`
+	// Longitude in decimal degrees, from -180 to 180 inclusive. Zero is valid.
+	Longitude float64 `json:"longitude" api:"required"`
+	paramObj
+}
+
+func (r LinuxChromeInstanceNewParamsSpecClueClientLocation) MarshalJSON() ([]byte, error) {
+	type shadow LinuxChromeInstanceNewParamsSpecClueClientLocation
+	return param.MarshalObject(r, (*shadow)(&r))
+}
+
+type LinuxChromeInstanceListParams struct {
+	EndingBefore param.Opt[string] `query:"endingBefore,omitzero" json:"-"`
+	// Labels filter to apply to instances to return. Expects a comma-separated list of
+	// key=value pairs (e.g., env=prod,region=us-west).
+	LabelSelector param.Opt[string] `query:"labelSelector,omitzero" json:"-"`
+	// Maximum number of items to be returned. The default is 50 and the most 500; a
+	// larger value returns 500.
+	Limit         param.Opt[int64]  `query:"limit,omitzero" json:"-"`
+	StartingAfter param.Opt[string] `query:"startingAfter,omitzero" json:"-"`
+	// State filter to apply to Linux Chrome instances to return. Each comma-separated
+	// state will be used as part of an OR clause, e.g. "assigned,ready" will return
+	// all instances that are either assigned or ready.
+	//
+	// Valid states: creating, assigned, ready, terminating, terminated, unknown
+	State param.Opt[string] `query:"state,omitzero" json:"-"`
+	paramObj
+}
+
+// URLQuery serializes [LinuxChromeInstanceListParams]'s query parameters as
+// `url.Values`.
+func (r LinuxChromeInstanceListParams) URLQuery() (v url.Values, err error) {
+	return apiquery.MarshalWithSettings(r, apiquery.QuerySettings{
+		ArrayFormat:  apiquery.ArrayQueryFormatComma,
+		NestedFormat: apiquery.NestedQueryFormatBrackets,
+	})
+}
+
+type LinuxChromeInstanceUpdateParams struct {
+	// Required quoted ETag from a live GET. Missing/empty values are rejected;
+	// a concurrent change returns HTTP 412. Unconditional updates are not supported.
+	IfMatch string `json:"-"`
+	// Replaces all customer labels. Use {} to clear them. Omission preserves labels.
+	Metadata LinuxChromeInstanceUpdateParamsMetadata `json:"metadata,omitzero"`
+	Spec     LinuxChromeInstanceUpdateParamsSpec     `json:"spec,omitzero"`
+	paramObj
+}
+
+func (r LinuxChromeInstanceUpdateParams) MarshalJSON() ([]byte, error) {
+	type shadow LinuxChromeInstanceUpdateParams
+	return param.MarshalObject(r, (*shadow)(&r))
+}
+
+type LinuxChromeInstanceUpdateParamsMetadata struct {
+	Labels map[string]string `json:"labels,omitzero"`
+	paramObj
+}
+
+func (r LinuxChromeInstanceUpdateParamsMetadata) MarshalJSON() ([]byte, error) {
+	type shadow LinuxChromeInstanceUpdateParamsMetadata
+	return param.MarshalObject(r, (*shadow)(&r))
+}
+
+type LinuxChromeInstanceUpdateParamsSpec struct {
+	Role LinuxChromeInstanceUpdateParamsSpecRole `json:"role,omitzero"`
+	paramObj
+}
+
+func (r LinuxChromeInstanceUpdateParamsSpec) MarshalJSON() ([]byte, error) {
+	type shadow LinuxChromeInstanceUpdateParamsSpec
+	return param.MarshalObject(r, (*shadow)(&r))
+}
+
+type LinuxChromeInstanceUpdateParamsSpecRole struct {
+	// Replaces the complete list. Use [] to remove delegated permissions.
+	Permissions []string `json:"permissions,omitzero"`
+	paramObj
+}
+
+func (r LinuxChromeInstanceUpdateParamsSpecRole) MarshalJSON() ([]byte, error) {
+	type shadow LinuxChromeInstanceUpdateParamsSpecRole
+	return param.MarshalObject(r, (*shadow)(&r))
+}
