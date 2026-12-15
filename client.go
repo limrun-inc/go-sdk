@@ -24,6 +24,7 @@ type Client struct {
 	XcodeInstances   XcodeInstanceService
 	GradleInstances  GradleInstanceService
 	MacosInstances   MacosInstanceService
+	Proxies          ProxyService
 	WindowsInstances WindowsInstanceService
 	XcodeSnapshots   XcodeSnapshotService
 	IosSnapshots     IosSnapshotService
@@ -72,6 +73,7 @@ func NewClient(opts ...option.RequestOption) (r Client) {
 	r.XcodeInstances = NewXcodeInstanceService(opts...)
 	r.GradleInstances = NewGradleInstanceService(opts...)
 	r.MacosInstances = NewMacosInstanceService(opts...)
+	r.Proxies = NewProxyService(opts...)
 	r.WindowsInstances = NewWindowsInstanceService(opts...)
 	r.XcodeSnapshots = NewXcodeSnapshotService(opts...)
 	r.IosSnapshots = NewIosSnapshotService(opts...)

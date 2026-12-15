@@ -175,6 +175,9 @@ type MacosInstanceSpec struct {
 	HardTimeout string `json:"hardTimeout" format:"duration"`
 	// The private tunnel the instance named at create.
 	Tunnel string `json:"tunnel"`
+	// The proxy the instance named at create, as recorded then. The instance sends
+	// these domains through this proxy for its whole life.
+	Proxy MacosInstanceSpecProxy `json:"proxy"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
 		Role respjson.Field
@@ -183,6 +186,7 @@ type MacosInstanceSpec struct {
 		Region            respjson.Field
 		HardTimeout       respjson.Field
 		Tunnel            respjson.Field
+		Proxy             respjson.Field
 		ExtraFields       map[string]respjson.Field
 		raw               string
 	} `json:"-"`
@@ -191,6 +195,30 @@ type MacosInstanceSpec struct {
 // Returns the unmodified JSON received from the API
 func (r MacosInstanceSpec) RawJSON() string { return r.JSON.raw }
 func (r *MacosInstanceSpec) UnmarshalJSON(data []byte) error {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+type MacosInstanceSpecProxy struct {
+	// The proxy's ID. A proxy made again under the same name is another proxy.
+	ID string `json:"id" api:"required"`
+	// The name the instance was created with.
+	Name string `json:"name" api:"required"`
+	// The proxy's domains when the instance was created. A proxy that takes all
+	// traffic has the single entry `*`.
+	Domains []string `json:"domains" api:"required"`
+	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
+	JSON struct {
+		ID          respjson.Field
+		Name        respjson.Field
+		Domains     respjson.Field
+		ExtraFields map[string]respjson.Field
+		raw         string
+	} `json:"-"`
+}
+
+// Returns the unmodified JSON received from the API
+func (r MacosInstanceSpecProxy) RawJSON() string { return r.JSON.raw }
+func (r *MacosInstanceSpecProxy) UnmarshalJSON(data []byte) error {
 	return apijson.UnmarshalRoot(data, r)
 }
 
@@ -343,6 +371,13 @@ type MacosInstanceNewParamsSpec struct {
 	// serves this instance. Creation fails while no connector (`lim tunnel run`)
 	// holds it, and the instance becomes ready only after the tunnel attaches.
 	Tunnel param.Opt[string] `json:"tunnel,omitzero"`
+	// Names one of the organization's proxies, created in the console (Network) or
+	// with `client.Proxies.New`. The instance sends the proxy's domains through it
+	// for its whole life; domains added later apply to new instances only. A proxy that
+	// takes all traffic carries every TCP connection the Mac opens to a public
+	// address.
+	// An instance takes a tunnel or a proxy, not both.
+	Proxy param.Opt[string] `json:"proxy,omitzero"`
 	// HTTP headers the instance adds, next to `Limrun-Instance-Id`, to every
 	// inspected request it sends through a tunnel, so a service behind one shared
 	// tunnel can tell instances apart. The network capture shows them, so do not put
