@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.29.0](https://github.com/limrun-inc/go-sdk/compare/v0.28.0...v0.29.0) (2026-12-15)
+
+
+### Features
+
+* **ios:** encrypt simulator snapshots with a key the caller holds ([#127](https://github.com/limrun-inc/go-sdk/issues/127)) ([66a6f55](https://github.com/limrun-inc/go-sdk/commit/66a6f559b53df7b5629f2b0bf6e5815ed1cd0a63))
+* **ios:** restore and save simulator snapshots on IosInstances.New ([#63](https://github.com/limrun-inc/go-sdk/issues/63)) ([9188096](https://github.com/limrun-inc/go-sdk/commit/9188096d2bc0346616a27b019a16df6b595d34f2))
+* manage proxies and send an instance's traffic through one ([#125](https://github.com/limrun-inc/go-sdk/issues/125)) ([00b0a95](https://github.com/limrun-inc/go-sdk/commit/00b0a951d4ba6e303223889fb4e111b4f362cc46))
+
 ## [0.28.0](https://github.com/limrun-inc/go-sdk/compare/v0.27.0...v0.28.0) (2026-12-14)
 
 

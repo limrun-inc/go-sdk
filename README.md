@@ -34,7 +34,7 @@ Or to pin the version:
 <!-- x-release-please-start-version -->
 
 ```sh
-go get -u 'github.com/limrun-inc/go-sdk@v0.28.0'
+go get -u 'github.com/limrun-inc/go-sdk@v0.29.0'
 ```
 
 <!-- x-release-please-end -->
@@ -171,6 +171,53 @@ records speaker output alone, even without a live viewer. Stop and download the
 `StopSpeakerRecording(ctx, "run-1", &android.SpeakerRecordingDestination{LocalPath: "speaker.wav"})`.
 An empty stop ID selects the latest active speaker recording. These calls require
 an Android runtime with speaker recording support.
+
+### Keep a simulator's apps and data between instances
+
+A simulator snapshot keeps the installed user apps, their data, the keychain and
+supported privacy permissions. `Spec.Snapshot` restores one at creation and
+saves it at termination. To encrypt the snapshot, create the instance without
+`Spec.Snapshot` and give the key to the running simulator instead. The role then
+grants the snapshot like any asset, under the name `shared/<key>`: read to
+restore it, and create, upload and update to save it. Restore before changing
+anything on the simulator:
+
+```go
+sim, err := client.IosInstances.New(ctx, limrun.IosInstanceNewParams{
+	Wait: limrun.Bool(true),
+	Spec: limrun.IosInstanceNewParamsSpec{
+		Role: limrun.IosInstanceNewParamsSpecRole{Permissions: []string{
+			"asset:name/shared/my-app:read",
+			"asset:name/shared/my-app:create",
+			"asset:name/shared/my-app:upload",
+			"asset:name/shared/my-app:update",
+		}},
+	},
+})
+if err != nil {
+	panic(err)
+}
+device, err := client.IosInstances.CreateClient(*sim)
+if err != nil {
+	panic(err)
+}
+defer device.Close()
+snapshot, err := device.RestoreSnapshot(ctx, ios.RestoreSnapshotOptions{
+	Key:           "my-app",
+	EncryptionKey: os.Getenv("SNAPSHOT_ENCRYPTION_KEY"),
+})
+```
+
+`snapshot.Restore.Phase` ends as `restored`, `skipped` when nothing is saved
+under the key yet, or `failed`. A restore that fails with reason `key_missing`
+or `key_mismatch` may be retried with another key; until one opens the
+snapshot, the instance does not save. Asking with another snapshot key answers
+HTTP 409, and an image that predates snapshot requests answers
+`ios.ErrSnapshotRequestUnavailable`.
+
+`EncryptionKey` is a base64 AES-256 key, such as the output of
+`openssl rand -base64 32`, given on every restore of that snapshot. Limrun
+stores no copy, so a lost key makes the snapshot unreadable.
 
 ### Keep a macOS guest's changes between instances
 
@@ -323,6 +370,47 @@ err = client.ChromeInstances.Delete(ctx, chrome.Metadata.ID)
 Scripts drive the browser through the DevTools protocol: connect a WebSocket to
 `<Status.APIURL>/cdp`, using `wss` in place of `https`, and send `Status.Token`
 as a Bearer `Authorization` header.
+
+### Send an instance's traffic through your own proxy
+
+Save a forward proxy of yours once, such as a residential proxy provider's endpoint, and name
+it when you create an instance. The proxy's username and password are named as secrets;
+neither enters an instance.
+
+```go
+proxy, err := client.Proxies.New(ctx, organizationID, limrun.ProxyNewParams{
+	Name:           "residential",
+	URL:            "https://gate.example.com:7000",
+	UsernameSecret: "name/provider/username",
+	PasswordSecret: "name/provider/password",
+	Domains:        []string{"example.com", "*.example.org"},
+})
+if err != nil {
+	panic(err)
+}
+
+instance, err := client.MacosInstances.New(ctx, limrun.MacosInstanceNewParams{
+	Wait: limrun.Bool(true),
+	Spec: limrun.MacosInstanceNewParamsSpec{Proxy: limrun.String(proxy.Name)},
+})
+if err != nil {
+	panic(err)
+}
+fmt.Println(instance.Spec.Proxy.Domains)
+```
+
+The instance sends those domains through the proxy and everything else as usual. Android
+and iOS instances take such a proxy the same way. `{instance}` in a stored `Username` becomes
+a stable key per instance, for a provider that gives each session its own address.
+
+With `Domains: []string{limrun.ProxyAllTraffic}`, a macOS instance sends all its traffic
+through the proxy; Android and iOS instances cannot use such a proxy. What that covers:
+
+- Every TCP connection the Mac opens to a public address goes through the proxy.
+- UDP other than DNS is dropped, so browsers fall back from QUIC to TCP.
+- DNS lookups still leave from Limrun, not through the proxy.
+- The Mac has no IPv6.
+- If the proxy fails, connections fail. Nothing leaves directly.
 
 ### Request fields
 
