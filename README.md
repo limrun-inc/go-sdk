@@ -346,6 +346,31 @@ _, err = guest.SetEgressHeaders(ctx, macos.EgressHeaders{
 })
 ```
 
+### Run a Chrome browser on Linux
+
+A Chrome instance is one Chrome browser on Linux. Create one and wait
+until it is ready, read it again by ID, and delete it when you are done:
+
+```go
+chrome, err := client.ChromeInstances.New(ctx, limrun.ChromeInstanceNewParams{
+	Wait: limrun.Bool(true),
+	Spec: limrun.ChromeInstanceNewParamsSpec{InactivityTimeout: limrun.String("10m")},
+})
+if err != nil {
+	panic(err)
+}
+chrome, err = client.ChromeInstances.Get(ctx, chrome.Metadata.ID)
+if err != nil {
+	panic(err)
+}
+fmt.Println(chrome.Status.State, chrome.Status.APIURL)
+err = client.ChromeInstances.Delete(ctx, chrome.Metadata.ID)
+```
+
+Scripts drive the browser through the DevTools protocol: connect a WebSocket to
+`<Status.APIURL>/cdp`, using `wss` in place of `https`, and send `Status.Token`
+as a Bearer `Authorization` header.
+
 ### Send an instance's traffic through your own proxy
 
 Save a forward proxy of yours once, such as a residential proxy provider's endpoint, and name
