@@ -42,6 +42,14 @@ instance instead: the Gradle client's `RestoreSnapshot` sends the keys and an
 optional `EncryptionKey`, then reports the restore to `OnUpdate`, with
 `DoneBytes` as the download moves. Limrun stores no copy of the encryption key.
 
+iOS instances take `Spec.Snapshot` at creation the same way, and report the
+restore in `Status.Snapshot`. To encrypt the snapshot, create the instance
+without it and tell the running simulator instead: the iOS client's
+`RestoreSnapshot` sends the key and an `EncryptionKey`, then reports each
+restore state to `OnUpdate`. The role grants read, create, upload and update on
+the asset name `shared/<key>`. Another key answers HTTP 409, and an image that
+predates the request answers `ios.ErrSnapshotRequestUnavailable`.
+
 A macOS disk snapshot keeps the files the guest changed between instances and
 restores only onto the macOS build that saved it. It is an asset of kind
 `MacOSSnapshot`: list snapshots with `Assets.List` and
@@ -72,7 +80,7 @@ token, construct a client directly with `ios.NewClient`, `android.NewClient`,
 
 | Package | Operations |
 | --- | --- |
-| `websocket/ios` | Screenshots, accessibility actions and batches, keyboard and touch input, Duo displays and folding, app installation and launch, `WatchApp`, persistent `MonitorApp`, crash and hang callbacks, app logs and syslog, simctl processes, files and keychain, camera and microphone input, recordings, StoreKit, session captures, tunnels, xcrun shim, and Maestro preparation |
+| `websocket/ios` | Screenshots, accessibility actions and batches, keyboard and touch input, Duo displays and folding, app installation and launch, `WatchApp`, persistent `MonitorApp`, crash and hang callbacks, app logs and syslog, simctl processes, files and keychain, camera and microphone input, recordings, StoreKit, session captures, simulator snapshot restores (`RestoreSnapshot`), tunnels, xcrun shim, and Maestro preparation |
 | `websocket/android` | Screenshots, UIAutomator selectors and actions, app installation and launch, `WatchApp`, crash and ANR callbacks, ADB shell and tunnels, logcat, files, app sync, camera and microphone input, Wi-Fi bandwidth, recordings, session captures, and destination tunnels |
 | `build` | Xcode and Gradle execution, shell commands, process output and cancellation, resumable build logs, XCTest and store-upload events, file sync and download, simulator attachment, Xcode selection, and Bazel remote execution |
 | `macos` | Shell commands as the guest user (`Run`), folder sync into the guest (`Sync`), file transfer and management (`PushFile`, `Pull`, `ListFiles`, `DeleteFile`), SSH access (`EnableSSH`), TCP port forwarding into the guest (`StartPortForward`), disk snapshot restores (`RestoreSnapshot`), screenshots, and mouse and keyboard input (`Tap`, `TypeText`, `PressKey`, `Scroll`, `Drag`) |
