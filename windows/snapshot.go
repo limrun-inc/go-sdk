@@ -60,9 +60,10 @@ var ErrSnapshotsUnavailable = errors.New("this Windows instance takes no disk sn
 // under that key. An instance created without one then restores nothing, and
 // the result is a skipped restore; one from before New took a Snapshot returns
 // the save's state. Call it once the instance is ready and before using the
-// guest; asking again joins the restore already running. The guest signs the user out and back in at the end, which
-// viewers do not see. It returns the final progress event, and OnProgress sees
-// every event, with byte counts while downloading.
+// guest; asking again joins the restore already running. The guest signs the
+// user out and back in at the end, which viewers do not see. It returns the
+// final progress event, and OnProgress sees every event, with byte counts
+// while downloading.
 func (c *Client) RestoreSnapshot(ctx context.Context, opts RestoreSnapshotOptions) (*SnapshotProgress, error) {
 	request := daemonsnapshot.DesktopRequest{Key: opts.Key, RestoreKeys: opts.RestoreKeys, EncryptionKey: opts.EncryptionKey, ExcludePaths: opts.ExcludePaths}
 	progress, err := daemonsnapshot.RestoreDesktop(ctx, c.http, request, opts.OnProgress, cmp.Or(opts.Timeout, 35*time.Minute))
