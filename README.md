@@ -299,6 +299,47 @@ _, err = guest.SetEgressHeaders(ctx, macos.EgressHeaders{
 })
 ```
 
+### Send an instance's traffic through your own proxy
+
+Save a forward proxy of yours once, such as a residential proxy provider's endpoint, and name
+it when you create an instance. The proxy's username and password are named as secrets;
+neither enters an instance.
+
+```go
+proxy, err := client.Proxies.New(ctx, organizationID, limrun.ProxyNewParams{
+	Name:           "residential",
+	URL:            "https://gate.example.com:7000",
+	UsernameSecret: "name/provider/username",
+	PasswordSecret: "name/provider/password",
+	Domains:        []string{"example.com", "*.example.org"},
+})
+if err != nil {
+	panic(err)
+}
+
+instance, err := client.MacosInstances.New(ctx, limrun.MacosInstanceNewParams{
+	Wait: limrun.Bool(true),
+	Spec: limrun.MacosInstanceNewParamsSpec{Proxy: limrun.String(proxy.Name)},
+})
+if err != nil {
+	panic(err)
+}
+fmt.Println(instance.Spec.Proxy.Domains)
+```
+
+The instance sends those domains through the proxy and everything else as usual. Android
+and iOS instances take such a proxy the same way. `{instance}` in a stored `Username` becomes
+a stable key per instance, for a provider that gives each session its own address.
+
+With `Domains: []string{limrun.ProxyAllTraffic}`, a macOS instance sends all its traffic
+through the proxy; Android and iOS instances cannot use such a proxy. What that covers:
+
+- Every TCP connection the Mac opens to a public address goes through the proxy.
+- UDP other than DNS is dropped, so browsers fall back from QUIC to TCP.
+- DNS lookups still leave from Limrun, not through the proxy.
+- The Mac has no IPv6.
+- If the proxy fails, connections fail. Nothing leaves directly.
+
 ### Request fields
 
 The limrun library uses the [`omitzero`](https://tip.golang.org/doc/go1.24#encodingjsonpkgencodingjson)
