@@ -12,10 +12,12 @@ import (
 // RestoreSnapshotOptions configures RestoreSnapshot.
 type RestoreSnapshotOptions struct {
 	// Key is the asset name the instance saves its changes under when it
-	// terminates. It is set once.
+	// terminates. It is set once, and defaults to the key of the Snapshot the
+	// instance was created with.
 	Key string
 	// RestoreKeys are asset names, or name prefixes, to restore from, in order.
-	// They default to Key.
+	// They default to Key, then to the restore keys of the Snapshot the
+	// instance was created with.
 	RestoreKeys []string
 	// EncryptionKey is a base64 AES-256 key, 32 random bytes, that encrypts the
 	// save and decrypts the restore. Limrun stores no copy, so a lost key makes
@@ -54,9 +56,11 @@ var ErrSnapshotsUnavailable = errors.New("this Windows instance takes no disk sn
 // Each restore key is tried in order: its exact name first, then the newest
 // asset whose name starts with it, skipping snapshots saved on another Windows
 // build or image lineage. Without RestoreKeys, Key is restored. Without either,
-// nothing is restored, and the result is the save's state. Call it once the
-// instance is ready and before using the guest; asking again joins the restore
-// already running. The guest signs the user out and back in at the end, which
+// the instance restores the keys of the Snapshot it was created with and saves
+// under that key. An instance created without one then restores nothing, and
+// the result is a skipped restore; one from before New took a Snapshot returns
+// the save's state. Call it once the instance is ready and before using the
+// guest; asking again joins the restore already running. The guest signs the user out and back in at the end, which
 // viewers do not see. It returns the final progress event, and OnProgress sees
 // every event, with byte counts while downloading.
 func (c *Client) RestoreSnapshot(ctx context.Context, opts RestoreSnapshotOptions) (*SnapshotProgress, error) {

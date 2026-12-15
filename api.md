@@ -63,7 +63,10 @@ the first match of its restore keys, streams progress to `OnProgress`, and sets
 the key the instance saves under when it terminates. An `EncryptionKey`
 encrypts the save and decrypts the restore; Limrun stores no copy, so a lost key
 makes the snapshot unreadable. The instance reports that save in
-`Status.Snapshot.Save`.
+`Status.Snapshot.Save`. The keys can also be named at create, as the spec's
+`Snapshot` (`DesktopSnapshotConfig`): the create is refused when the role cannot
+save the key, and `RestoreSnapshot` restores those keys when its options name
+none.
 
 A Windows disk snapshot works the same way, as an asset of kind
 `WindowsSnapshot` (`AssetListParamsKindFilterWindowsSnapshot`) that restores only
