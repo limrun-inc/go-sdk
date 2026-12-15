@@ -136,9 +136,9 @@ func reply(msg map[string]any) map[string]any {
 			result["error"], result["code"] = "the guest agent is busy", "unavailable"
 		}
 	case "appInstallation":
-		result["url"] = msg["url"]
-		if !strings.HasSuffix(msg["url"].(string), ".msi") {
-			result["error"] = "the app's URL must name an .msi or .exe installer"
+		result["url"], result["assetName"] = msg["url"], msg["assetName"]
+		if msg["assetName"] == "denied" {
+			result["error"] = "asset denied is not found, not readable by this instance, or has no uploaded file"
 			break
 		}
 		result["bundleId"] = `C:\Program Files\Example\example.exe`
@@ -243,15 +243,23 @@ func TestInstallAppSendsAppInstallation(t *testing.T) {
 	if err != nil || *installed != (windows.InstallAppResult{BundleID: `C:\Program Files\Example\example.exe`, URL: "https://storage.example/example.msi"}) {
 		t.Fatalf("InstallApp = %+v, %v", installed, err)
 	}
-	if _, err := c.InstallApp(ctx, "https://storage.example/example.zip", nil); err == nil || err.Error() != "the app's URL must name an .msi or .exe installer" {
-		t.Fatalf("InstallApp of a zip = %v", err)
+	byName, err := c.InstallAppByName(ctx, "builds/example", nil)
+	if err != nil || *byName != (windows.InstallAppResult{BundleID: `C:\Program Files\Example\example.exe`, AssetName: "builds/example"}) {
+		t.Fatalf("InstallAppByName = %+v, %v", byName, err)
+	}
+	if _, err := c.InstallAppByName(ctx, "denied", nil); err == nil || !strings.Contains(err.Error(), "not readable by this instance") {
+		t.Fatalf("InstallAppByName of an asset the role cannot read = %v", err)
 	}
 	if _, err := c.InstallApp(ctx, "", nil); err == nil {
 		t.Fatal("InstallApp accepted an empty URL")
 	}
+	if _, err := c.InstallAppByName(ctx, "", nil); err == nil {
+		t.Fatal("InstallAppByName accepted an empty name")
+	}
 	want := []string{
 		`{"launchMode":"ForegroundIfRunning","md5":"abc","type":"appInstallation","url":"https://storage.example/example.msi"}`,
-		`{"type":"appInstallation","url":"https://storage.example/example.zip"}`,
+		`{"assetName":"builds/example","type":"appInstallation"}`,
+		`{"assetName":"denied","type":"appInstallation"}`,
 	}
 	if got := signals(); !reflect.DeepEqual(got, want) {
 		t.Errorf("signals =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
