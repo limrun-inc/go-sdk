@@ -9,8 +9,8 @@ import "github.com/limrun-inc/go-sdk/packages/param"
 // client's RestoreSnapshot, which is also where an encryption key and excluded paths go.
 type DesktopSnapshotConfig struct {
 	// Key is the asset name the instance saves its changes under when it terminates: 1 to 128
-	// letters, digits or . _ @ : + -, starting with a letter or digit. Each save replaces the
-	// snapshot. Omit it to restore without saving.
+	// letters, digits or . _ @ : + - /, starting with a letter or digit. Slashes group keys,
+	// such as mac/main. Each save replaces the snapshot. Omit it to restore without saving.
 	Key param.Opt[string] `json:"key,omitzero"`
 	// RestoreKeys are asset names the instance restores from, tried in order: the exact name
 	// first, then the newest snapshot whose name starts with it. Up to 10. They default to Key.
