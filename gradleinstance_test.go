@@ -1,5 +1,3 @@
-// File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 package limrun_test
 
 import (
@@ -43,6 +41,7 @@ func TestGradleInstanceNewWithOptionalParams(t *testing.T) {
 			InactivityTimeout: limrun.String("inactivityTimeout"),
 			Jurisdiction:      "us",
 			Region:            limrun.String("region"),
+			Tunnel:            limrun.String("corp-network"),
 		},
 	})
 	if err != nil {

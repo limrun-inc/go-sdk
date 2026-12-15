@@ -1,0 +1,178 @@
+package limrun_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	limrun "github.com/limrun-inc/go-sdk"
+	"github.com/limrun-inc/go-sdk/option"
+)
+
+type proxyCall struct{ method, path, body, accept string }
+
+// proxyServer records each request and answers it the way the API does.
+func proxyServer(t *testing.T, calls *[]proxyCall) limrun.Client {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		*calls = append(*calls, proxyCall{r.Method, r.URL.EscapedPath(), strings.TrimSpace(string(body)), r.Header.Get("Accept")})
+		if r.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		proxy := `{"id":"proxy_1","name":"residential","url":"https://gate.example.com:7000",` +
+			`"usernameSecret":"secret_user","passwordSecret":"secret_pass","domains":["*"],` +
+			`"instances":[{"id":"macos_eu_01h","platform":"macos","state":"ready"}],"createdAt":"2026-12-01T10:00:00Z"}`
+		if r.Method == http.MethodGet {
+			_, _ = io.WriteString(w, `{"proxies":[`+proxy+`]}`)
+			return
+		}
+		_, _ = io.WriteString(w, proxy)
+	}))
+	t.Cleanup(server.Close)
+	return limrun.NewClient(option.WithAPIKey("org-key"), option.WithBaseURL(server.URL))
+}
+
+func TestProxyIsCreatedFromSecretReferences(t *testing.T) {
+	var calls []proxyCall
+	client := proxyServer(t, &calls)
+	created, err := client.Proxies.New(context.Background(), "org_1", limrun.ProxyNewParams{
+		Name:           "residential",
+		URL:            "https://gate.example.com:7000",
+		UsernameSecret: "name/provider/username",
+		PasswordSecret: "name/provider/password",
+		Domains:        []string{limrun.ProxyAllTraffic},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"name":"residential","url":"https://gate.example.com:7000","usernameSecret":"name/provider/username","passwordSecret":"name/provider/password","domains":["*"]}`
+	if len(calls) != 1 || calls[0].method != http.MethodPost || calls[0].path != "/v1/organizations/org_1/proxies" || calls[0].body != want {
+		t.Fatalf("request = %+v\nwant body %s", calls, want)
+	}
+	// The response names the secrets by ID and never carries their values.
+	if !created.AllTraffic() || created.UsernameSecret != "secret_user" || created.PasswordSecret != "secret_pass" || created.Username != "" {
+		t.Errorf("created = %+v", created)
+	}
+	if len(created.Instances) != 1 || created.Instances[0].Platform != "macos" {
+		t.Errorf("instances = %+v", created.Instances)
+	}
+}
+
+// A stored username and a list of domains: neither secret field is sent empty,
+// which the API would read as a reference to a secret with no name.
+func TestProxyWithAStoredUsernameSendsNoEmptySecret(t *testing.T) {
+	var calls []proxyCall
+	client := proxyServer(t, &calls)
+	if _, err := client.Proxies.New(context.Background(), "org_1", limrun.ProxyNewParams{
+		Name: "residential", URL: "https://gate.example.com:7000", Username: "acct-session-{instance}",
+		PasswordSecret: "secret_pass", Domains: []string{"example.com", "*.example.org"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var sent map[string]any
+	if err := json.Unmarshal([]byte(calls[0].body), &sent); err != nil {
+		t.Fatal(err)
+	}
+	if _, has := sent["usernameSecret"]; has || sent["username"] != "acct-session-{instance}" {
+		t.Errorf("body = %s", calls[0].body)
+	}
+}
+
+func TestProxyUpdateSendsOnlyWhatChanges(t *testing.T) {
+	var calls []proxyCall
+	client := proxyServer(t, &calls)
+	if _, err := client.Proxies.Update(context.Background(), "org_1", "proxy_1", limrun.ProxyUpdateParams{
+		Domains: []string{"example.net"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if calls[0].method != http.MethodPatch || calls[0].path != "/v1/organizations/org_1/proxies/proxy_1" || calls[0].body != `{"domains":["example.net"]}` {
+		t.Fatalf("request = %+v", calls[0])
+	}
+}
+
+func TestProxyListAndDelete(t *testing.T) {
+	var calls []proxyCall
+	client := proxyServer(t, &calls)
+	listed, err := client.Proxies.List(context.Background(), "org_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Proxies) != 1 || listed.Proxies[0].Name != "residential" || !listed.Proxies[0].AllTraffic() {
+		t.Fatalf("listed = %+v", listed)
+	}
+	// The API answers a delete with no body, so the request must not insist on JSON.
+	if err := client.Proxies.Delete(context.Background(), "org_1", "proxy_1"); err != nil {
+		t.Fatal(err)
+	}
+	if calls[1].method != http.MethodDelete || calls[1].path != "/v1/organizations/org_1/proxies/proxy_1" || calls[1].accept != "*/*" {
+		t.Fatalf("delete = %+v", calls[1])
+	}
+}
+
+func TestProxyCallsNeedAnOrganizationAndAnID(t *testing.T) {
+	var calls []proxyCall
+	client := proxyServer(t, &calls)
+	ctx := context.Background()
+	if _, err := client.Proxies.List(ctx, ""); err == nil {
+		t.Error("List without an organization was sent")
+	}
+	if _, err := client.Proxies.Update(ctx, "org_1", "", limrun.ProxyUpdateParams{}); err == nil {
+		t.Error("Update without an id was sent")
+	}
+	if err := client.Proxies.Delete(ctx, "org_1", ""); err == nil {
+		t.Error("Delete without an id was sent")
+	}
+	if len(calls) != 0 {
+		t.Errorf("%d requests were sent", len(calls))
+	}
+}
+
+// An instance names its proxy at create and reports what it recorded.
+func TestInstancesNameAProxyAndReportWhatTheyRecorded(t *testing.T) {
+	var bodies []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, r.URL.Path+" "+strings.TrimSpace(string(body)))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"metadata":{"id":"x_1","createdAt":"2026-12-01T10:00:00Z","organizationId":"org_1"},`+
+			`"spec":{"inactivityTimeout":"3m","region":"eu","proxy":{"id":"proxy_1","name":"residential","domains":["example.com"]}},`+
+			`"status":{"state":"ready","token":"t"}}`)
+	}))
+	t.Cleanup(server.Close)
+	client := limrun.NewClient(option.WithAPIKey("org-key"), option.WithBaseURL(server.URL))
+	ctx := context.Background()
+
+	mac, err := client.MacosInstances.New(ctx, limrun.MacosInstanceNewParams{Spec: limrun.MacosInstanceNewParamsSpec{Proxy: limrun.String("residential")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ios, err := client.IosInstances.New(ctx, limrun.IosInstanceNewParams{Spec: limrun.IosInstanceNewParamsSpec{Proxy: limrun.String("residential")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	android, err := client.AndroidInstances.New(ctx, limrun.AndroidInstanceNewParams{Spec: limrun.AndroidInstanceNewParamsSpec{Proxy: limrun.String("residential")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range bodies {
+		if !strings.Contains(body, `"proxy":"residential"`) || strings.Contains(body, `"tunnel"`) {
+			t.Errorf("create sent %s", body)
+		}
+	}
+	for product, recorded := range map[string][]string{
+		"macos":   {mac.Spec.Proxy.ID, mac.Spec.Proxy.Name, strings.Join(mac.Spec.Proxy.Domains, ",")},
+		"ios":     {ios.Spec.Proxy.ID, ios.Spec.Proxy.Name, strings.Join(ios.Spec.Proxy.Domains, ",")},
+		"android": {android.Spec.Proxy.ID, android.Spec.Proxy.Name, strings.Join(android.Spec.Proxy.Domains, ",")},
+	} {
+		if strings.Join(recorded, "|") != "proxy_1|residential|example.com" {
+			t.Errorf("%s recorded %v", product, recorded)
+		}
+	}
+}

@@ -259,6 +259,32 @@ func (c *Client) StartEventCapture(ctx context.Context, persist *PersistOption) 
 func (c *Client) StopEventCapture(ctx context.Context) error {
 	return c.call(ctx, "stopEventCapture", nil, nil, 0)
 }
+
+// StartPerformanceCapture saves the running apps' samples until StopPerformanceCapture or the
+// instance terminates. A performance capture always persists: it is uploaded to Limrun's bucket and
+// kept for ttlSeconds (server default 72h); list it with ListPerformanceCaptures. One runs at a time.
+// On an image with a battery estimate it also saves the BatterySamples, counted from the capture's
+// start, as a separate file; list it with ListBatteryCaptures.
+func (c *Client) StartPerformanceCapture(ctx context.Context, ttlSeconds *int64) error {
+	params := map[string]any{}
+	if ttlSeconds != nil {
+		if *ttlSeconds <= 0 {
+			return errors.New("ttlSeconds must be a positive integer")
+		}
+		params["ttlSeconds"] = *ttlSeconds
+	}
+	return c.call(ctx, "startPerformanceCapture", params, nil, 0)
+}
+
+// StopPerformanceCapture stops the active performance capture, and its battery capture, and uploads
+// them. It answers once the upload is done, which grows with the capture's length.
+func (c *Client) StopPerformanceCapture(ctx context.Context) error {
+	return c.call(ctx, "stopPerformanceCapture", nil, nil, performanceCaptureStopTimeout)
+}
+
+// performanceCaptureStopTimeout covers uploading a long capture, as on macOS.
+const performanceCaptureStopTimeout = 300 * time.Second
+
 func (c *Client) StreamAppLogCapture(ctx context.Context) *session.Stream[session.LogLine] {
 	return session.StartStream[session.LogLine](ctx, c.http.HTTPClient, c.http.URL+"/session/applogs/events", c.http.Token)
 }
@@ -272,6 +298,14 @@ func (c *Client) StreamEventCapture(ctx context.Context) *session.Stream[session
 // answers 404.
 func (c *Client) StreamPerformance(ctx context.Context) *session.Stream[session.PerformanceSample] {
 	return session.StartStream[session.PerformanceSample](ctx, c.http.HTTPClient, c.http.URL+"/session/performance/events", c.http.Token)
+}
+
+// StreamBatteryEstimate tails the instance's estimated battery use, one sample a second from the
+// instance's start; no capture is needed. On connect the instance replays its recent samples, so a
+// late subscriber still sees history. An image without a battery estimate answers 404 with the
+// reason.
+func (c *Client) StreamBatteryEstimate(ctx context.Context) *session.Stream[session.BatterySample] {
+	return session.StartStream[session.BatterySample](ctx, c.http.HTTPClient, c.http.URL+"/session/battery/events", c.http.Token)
 }
 
 // StartSpeakerRecording captures device speaker output even without a live viewer.

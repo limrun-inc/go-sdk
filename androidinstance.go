@@ -1,5 +1,3 @@
-// File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 package limrun
 
 import (
@@ -154,6 +152,9 @@ type AndroidInstanceSpec struct {
 	// serves this instance. Creation fails while no connector (`lim tunnel run`)
 	// holds it, and the instance becomes ready only after the tunnel attaches.
 	Tunnel string `json:"tunnel"`
+	// The proxy the instance named at create, as recorded then. The instance sends
+	// these domains through this proxy for its whole life.
+	Proxy AndroidInstanceSpecProxy `json:"proxy"`
 
 	// After how many minutes of inactivity should the instance be terminated. The
 	// timer starts once the instance becomes ready. Example values 1m, 10m, 3h.
@@ -169,6 +170,7 @@ type AndroidInstanceSpec struct {
 	JSON struct {
 		Role   respjson.Field
 		Tunnel respjson.Field
+		Proxy  respjson.Field
 
 		InactivityTimeout respjson.Field
 		Region            respjson.Field
@@ -181,6 +183,30 @@ type AndroidInstanceSpec struct {
 // Returns the unmodified JSON received from the API
 func (r AndroidInstanceSpec) RawJSON() string { return r.JSON.raw }
 func (r *AndroidInstanceSpec) UnmarshalJSON(data []byte) error {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+type AndroidInstanceSpecProxy struct {
+	// The proxy's ID. A proxy made again under the same name is another proxy.
+	ID string `json:"id" api:"required"`
+	// The name the instance was created with.
+	Name string `json:"name" api:"required"`
+	// The proxy's domains when the instance was created. A proxy that takes all
+	// traffic has the single entry `*`.
+	Domains []string `json:"domains" api:"required"`
+	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
+	JSON struct {
+		ID          respjson.Field
+		Name        respjson.Field
+		Domains     respjson.Field
+		ExtraFields map[string]respjson.Field
+		raw         string
+	} `json:"-"`
+}
+
+// Returns the unmodified JSON received from the API
+func (r AndroidInstanceSpecProxy) RawJSON() string { return r.JSON.raw }
+func (r *AndroidInstanceSpecProxy) UnmarshalJSON(data []byte) error {
 	return apijson.UnmarshalRoot(data, r)
 }
 
@@ -319,12 +345,32 @@ func (r *AndroidInstanceNewParamsMetadata) UnmarshalJSON(data []byte) error {
 type AndroidInstanceNewParamsSpec struct {
 	// Inline instance role. Omit for the organization's compatibility default.
 	Role AndroidInstanceNewParamsSpecRole `json:"role,omitzero"`
-	// The Android device model. Default is phone.
+	// The Android device model. Default is phone. foldable is a book-style foldable
+	// whose inner screen folds to a smaller cover screen; it runs Android 14 to 17.
+	//
+	// Any of "phone", "tablet", "foldable".
 	Model param.Opt[string] `json:"model,omitzero"`
 	// Names a private tunnel, created in the console (Network) or the API, that
 	// serves this instance. Creation fails while no connector (`lim tunnel run`)
 	// holds it, and the instance becomes ready only after the tunnel attaches.
 	Tunnel param.Opt[string] `json:"tunnel,omitzero"`
+	// Names one of the organization's proxies, created in the console (Network) or
+	// with `client.Proxies.New`. The instance sends the proxy's domains through it
+	// for its whole life; domains added later apply to new instances only. A proxy that
+	// takes all traffic is refused: only a macOS instance can use one.
+	// An instance takes a tunnel or a proxy, not both.
+	Proxy param.Opt[string] `json:"proxy,omitzero"`
+	// HTTP headers the instance adds, next to `Limrun-Instance-Id`, to every
+	// inspected request it sends through a tunnel, so a service behind one shared
+	// tunnel can tell instances apart. The network capture shows them, so do not put
+	// secrets here: use TunnelHeadersFromSecret for those.
+	TunnelHeaders map[string]string `json:"tunnelHeaders,omitzero"`
+	// Headers every inspected tunnel request carries, read from the organization's
+	// secrets instead of given as values: header names mapped to secret TIDs or
+	// `name/<exact-name>`. The instance reads each secret with its own role's
+	// permissions when it starts and keeps the value in memory; Limrun APIs never
+	// receive it. Together with TunnelHeaders, at most 16.
+	TunnelHeadersFromSecret map[string]string `json:"tunnelHeadersFromSecret,omitzero"`
 
 	// After how many minutes should the instance be terminated. Example values 1m,
 	// 10m, 3h. Default is "0" which means no hard timeout.
@@ -634,4 +680,15 @@ func (r *AndroidInstanceService) ListAppLogs(ctx context.Context, id string, opt
 }
 func (r *AndroidInstanceService) ListEvents(ctx context.Context, id string, opts ...option.RequestOption) ([]session.Artifact, error) {
 	return r.ListSessionArtifacts(ctx, id, session.EventLog, opts...)
+}
+
+// ListPerformanceCaptures lists the instance's persisted performance captures.
+func (r *AndroidInstanceService) ListPerformanceCaptures(ctx context.Context, id string, opts ...option.RequestOption) ([]session.Artifact, error) {
+	return r.ListSessionArtifacts(ctx, id, session.Performance, opts...)
+}
+
+// ListBatteryCaptures lists the instance's persisted battery captures: JSONL files of
+// session.BatterySample, saved beside each performance capture on an image with a battery estimate.
+func (r *AndroidInstanceService) ListBatteryCaptures(ctx context.Context, id string, opts ...option.RequestOption) ([]session.Artifact, error) {
+	return r.ListSessionArtifacts(ctx, id, session.Battery, opts...)
 }

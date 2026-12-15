@@ -1,5 +1,3 @@
-// File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 package limrun
 
 import (
@@ -121,7 +119,10 @@ type XcodeInstanceMetadata struct {
 	OrganizationID string            `json:"organizationId" api:"required"`
 	DisplayName    string            `json:"displayName"`
 	Labels         map[string]string `json:"labels"`
-	TerminatedAt   time.Time         `json:"terminatedAt" format:"date-time"`
+	// Immutable name that works like a folder path. Absent for an instance created
+	// before names existed.
+	Name         string    `json:"name"`
+	TerminatedAt time.Time `json:"terminatedAt" format:"date-time"`
 	// Billing cutoff for a deletion requested while the region is unavailable.
 	// Absent for normal regional deletions.
 	TerminatingAt time.Time `json:"terminatingAt" format:"date-time"`
@@ -132,6 +133,7 @@ type XcodeInstanceMetadata struct {
 		OrganizationID respjson.Field
 		DisplayName    respjson.Field
 		Labels         respjson.Field
+		Name           respjson.Field
 		TerminatedAt   respjson.Field
 		TerminatingAt  respjson.Field
 		ExtraFields    map[string]respjson.Field
@@ -152,6 +154,8 @@ type XcodeInstanceSpec struct {
 	InactivityTimeout string `json:"inactivityTimeout" api:"required" format:"duration"`
 	Region            string `json:"region" api:"required"`
 	HardTimeout       string `json:"hardTimeout" format:"duration"`
+	// The private tunnel the instance named at create.
+	Tunnel string `json:"tunnel"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
 		Role respjson.Field
@@ -159,6 +163,7 @@ type XcodeInstanceSpec struct {
 		InactivityTimeout respjson.Field
 		Region            respjson.Field
 		HardTimeout       respjson.Field
+		Tunnel            respjson.Field
 		ExtraFields       map[string]respjson.Field
 		raw               string
 	} `json:"-"`
@@ -237,7 +242,13 @@ func (r XcodeInstanceNewParams) URLQuery() (v url.Values, err error) {
 
 type XcodeInstanceNewParamsMetadata struct {
 	DisplayName param.Opt[string] `json:"displayName,omitzero"`
-	Labels      map[string]string `json:"labels,omitzero"`
+	// Immutable name that works like a folder path, for example u/u123/preview. A
+	// permission can target the name or a folder it lies in. Without one, the
+	// instance is named after its ID inside the caller's default folder: the
+	// person's home folder for a session or a personal API key, shared for an
+	// organization API key.
+	Name   param.Opt[string] `json:"name,omitzero"`
+	Labels map[string]string `json:"labels,omitzero"`
 	paramObj
 }
 
@@ -262,6 +273,14 @@ type XcodeInstanceNewParamsSpec struct {
 	// timer starts once the instance becomes ready. Example values 1m, 10m, 3h.
 	// Default is 5m. Providing "0" uses the organization's default inactivity timeout.
 	InactivityTimeout param.Opt[string] `json:"inactivityTimeout,omitzero" format:"duration"`
+	// Names a private tunnel, created in the console (Network) or the API, that
+	// serves this instance. Creation fails while no connector (`lim tunnel run`)
+	// holds it, and the instance becomes ready only after the tunnel attaches.
+	// Builds and commands reach the tunnel's hosts through an HTTP proxy that
+	// HTTP_PROXY and HTTPS_PROXY name, which git over HTTP(S), Swift packages,
+	// CocoaPods and curl use. Downloads through URLSession, such as Swift package
+	// binary targets and registries, git over SSH and other raw TCP do not.
+	Tunnel param.Opt[string] `json:"tunnel,omitzero"`
 	// Where the instance will be created. If not given, the region is decided based on
 	// scheduling clues (client IP) and availability.
 	//

@@ -3,12 +3,12 @@ package limrun
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
 	"time"
 
+	"github.com/limrun-inc/go-sdk/build"
 	"github.com/limrun-inc/go-sdk/internal/requestconfig"
 	"github.com/limrun-inc/go-sdk/option"
 	"github.com/limrun-inc/go-sdk/packages/param"
@@ -32,76 +32,30 @@ func (r GradleSnapshotConfig) MarshalJSON() ([]byte, error) {
 	return param.MarshalObject(r, (*shadow)(&r))
 }
 
-// GradleSnapshotConfigState is the snapshot configuration an instance reports back.
-type GradleSnapshotConfigState struct {
-	Key         string   `json:"key,omitempty"`
-	RestoreKeys []string `json:"restoreKeys,omitempty"`
-}
+// The snapshot status types live with the Gradle client, whose RestoreSnapshot reports them too.
+type (
+	// GradleSnapshotConfigState is the snapshot configuration an instance reports back.
+	GradleSnapshotConfigState = build.GradleSnapshotConfigState
+	GradleSnapshotSkippedKey  = build.GradleSnapshotSkippedKey
+	// GradleSnapshotRestoreStatus is how far a restore got. "disabled" and "skipped" are not
+	// failures: the instance builds cold, which is perfectly usable. Only "failed" means the
+	// workspace was supposed to be warm and something broke.
+	GradleSnapshotRestoreStatus = build.GradleSnapshotRestoreStatus
+	// GradleSnapshotSaveStatus is how far the save at termination got.
+	GradleSnapshotSaveStatus   = build.GradleSnapshotSaveStatus
+	GradleInstanceSnapshot     = build.GradleInstanceSnapshot
+	GradleSnapshotTimeoutError = build.GradleSnapshotTimeoutError
+	// GradleSnapshotRestoreOptions configures the Gradle client's RestoreSnapshot.
+	GradleSnapshotRestoreOptions = build.GradleSnapshotRestoreOptions
+)
 
-type GradleSnapshotSkippedKey struct {
-	Key    string `json:"key"`
-	Reason string `json:"reason"`
-}
+// ErrGradleSnapshotRequestUnavailable means the instance answered RestoreSnapshot with 404: its
+// image predates snapshot requests, or the instance no longer exists.
+var ErrGradleSnapshotRequestUnavailable = build.ErrGradleSnapshotRequestUnavailable
 
-// GradleSnapshotRestoreStatus is how far a restore got. "disabled" and "skipped" are not
-// failures: the instance builds cold, which is perfectly usable. Only "failed" means the
-// workspace was supposed to be warm and something broke.
-type GradleSnapshotRestoreStatus struct {
-	// Any of "disabled", "pending", "downloading", "extracting", "restored", "skipped", "failed".
-	Phase   string `json:"phase"`
-	Reason  string `json:"reason,omitempty"`
-	Message string `json:"message,omitempty"`
-	// Snapshot key the instance restores from.
-	MatchedKey string `json:"matchedKey,omitempty"`
-	// Any of "exact_hit", "prefix_hit".
-	MatchKind   string                     `json:"matchKind,omitempty"`
-	SkippedKeys []GradleSnapshotSkippedKey `json:"skippedKeys,omitempty"`
-	// Whether the bytes came through the regional accelerator ("tag") or directly from object
-	// storage ("direct").
-	Source            string `json:"source,omitempty"`
-	Bytes             *int64 `json:"bytes,omitempty"`
-	UncompressedBytes *int64 `json:"uncompressedBytes,omitempty"`
-	StartedAt         string `json:"startedAt,omitempty"`
-	FinishedAt        string `json:"finishedAt,omitempty"`
-}
+func IsGradleRestoreTerminal(phase string) bool { return build.IsGradleRestoreTerminal(phase) }
 
-// GradleSnapshotSaveStatus is how far the save at termination got.
-type GradleSnapshotSaveStatus struct {
-	// Any of "disabled", "idle", "requested", "quiescing", "archiving", "uploading",
-	// "published", "skipped", "failed", "timed_out".
-	Phase   string `json:"phase"`
-	Reason  string `json:"reason,omitempty"`
-	Message string `json:"message,omitempty"`
-	// Snapshot key the save publishes under.
-	Key               string `json:"key,omitempty"`
-	Bytes             *int64 `json:"bytes,omitempty"`
-	UncompressedBytes *int64 `json:"uncompressedBytes,omitempty"`
-	RequestedAt       string `json:"requestedAt,omitempty"`
-	StartedAt         string `json:"startedAt,omitempty"`
-	FinishedAt        string `json:"finishedAt,omitempty"`
-}
-
-type GradleInstanceSnapshot struct {
-	Config  *GradleSnapshotConfigState  `json:"config,omitempty"`
-	Restore GradleSnapshotRestoreStatus `json:"restore"`
-	Save    GradleSnapshotSaveStatus    `json:"save"`
-}
-
-func IsGradleRestoreTerminal(phase string) bool {
-	switch phase {
-	case "disabled", "restored", "skipped", "failed":
-		return true
-	}
-	return false
-}
-
-func IsGradleSaveTerminal(phase string) bool {
-	switch phase {
-	case "disabled", "published", "skipped", "failed", "timed_out":
-		return true
-	}
-	return false
-}
+func IsGradleSaveTerminal(phase string) bool { return build.IsGradleSaveTerminal(phase) }
 
 func IsGradleSnapshotTerminal(s GradleInstanceSnapshot, side string) bool {
 	if side == "save" {
@@ -148,16 +102,6 @@ func (e *GradleSnapshotGoneError) Error() string {
 	return "Instance " + e.InstanceID + " was gone before it reported any disk snapshot status"
 }
 
-type GradleSnapshotTimeoutError struct {
-	Side     string
-	Timeout  time.Duration
-	Snapshot *GradleInstanceSnapshot
-}
-
-func (e *GradleSnapshotTimeoutError) Error() string {
-	return fmt.Sprintf("timed out after %.0fs waiting for the disk snapshot %s to finish", e.Timeout.Seconds(), e.Side)
-}
-
 // FollowSnapshot follows the disk snapshot restore or save until it reaches a terminal phase,
 // the instance disappears, or the wait times out.
 func (r *GradleInstanceService) FollowSnapshot(ctx context.Context, id string, options GradleSnapshotFollowOptions, opts ...option.RequestOption) (*GradleSnapshotFollowResult, error) {
@@ -191,7 +135,7 @@ func (r *GradleInstanceService) FollowSnapshot(ctx context.Context, id string, o
 	var timedOut *errPhaseTimeout[GradleInstanceSnapshot]
 	switch {
 	case errors.As(err, &timedOut):
-		return nil, &GradleSnapshotTimeoutError{side, timeout, timedOut.last}
+		return nil, &GradleSnapshotTimeoutError{Side: side, Timeout: timeout, Snapshot: timedOut.last}
 	case err != nil:
 		return nil, err
 	case gone && last == nil:

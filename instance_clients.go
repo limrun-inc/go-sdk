@@ -13,6 +13,7 @@ import (
 	"github.com/limrun-inc/go-sdk/option"
 	"github.com/limrun-inc/go-sdk/websocket/android"
 	"github.com/limrun-inc/go-sdk/websocket/ios"
+	"github.com/limrun-inc/go-sdk/windows"
 )
 
 func instanceCredentials(apiURL, token string) error {
@@ -72,6 +73,23 @@ func (r *MacosInstanceService) CreateClientWithCredentials(apiURL, token string,
 		return nil, err
 	}
 	return macos.NewClient(apiURL, token, opts...)
+}
+
+// WindowsClient drives the screen, manages apps and runs commands inside a
+// running Windows instance.
+type WindowsClient = windows.Client
+
+// CreateClient connects to a running Windows instance.
+func (r *WindowsInstanceService) CreateClient(instance WindowsInstance, opts ...build.Option) (*WindowsClient, error) {
+	return r.CreateClientWithCredentials(instance.Status.APIURL, instance.Status.Token, opts...)
+}
+
+// CreateClientWithCredentials connects to a Windows instance using an API URL and instance token.
+func (r *WindowsInstanceService) CreateClientWithCredentials(apiURL, token string, opts ...build.Option) (*WindowsClient, error) {
+	if err := instanceCredentials(apiURL, token); err != nil {
+		return nil, err
+	}
+	return windows.NewClient(apiURL, token, opts...)
 }
 
 type AttachedSimulator struct {

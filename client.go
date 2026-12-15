@@ -1,5 +1,3 @@
-// File generated from our OpenAPI spec by Stainless. See CONTRIBUTING.md for details.
-
 package limrun
 
 import (
@@ -26,6 +24,8 @@ type Client struct {
 	XcodeInstances   XcodeInstanceService
 	GradleInstances  GradleInstanceService
 	MacosInstances   MacosInstanceService
+	Proxies          ProxyService
+	WindowsInstances WindowsInstanceService
 	XcodeSnapshots   XcodeSnapshotService
 	IosSnapshots     IosSnapshotService
 	GradleSnapshots  GradleSnapshotService
@@ -73,6 +73,8 @@ func NewClient(opts ...option.RequestOption) (r Client) {
 	r.XcodeInstances = NewXcodeInstanceService(opts...)
 	r.GradleInstances = NewGradleInstanceService(opts...)
 	r.MacosInstances = NewMacosInstanceService(opts...)
+	r.Proxies = NewProxyService(opts...)
+	r.WindowsInstances = NewWindowsInstanceService(opts...)
 	r.XcodeSnapshots = NewXcodeSnapshotService(opts...)
 	r.IosSnapshots = NewIosSnapshotService(opts...)
 	r.GradleSnapshots = NewGradleSnapshotService(opts...)

@@ -9,6 +9,7 @@
 package macos
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -16,24 +17,31 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/limrun-inc/go-sdk/build"
+	"github.com/limrun-inc/go-sdk/internal/accessibility"
 	"github.com/limrun-inc/go-sdk/internal/applog"
 	"github.com/limrun-inc/go-sdk/internal/control"
+	"github.com/limrun-inc/go-sdk/internal/daemonsnapshot"
 	"github.com/limrun-inc/go-sdk/internal/direct"
+	"github.com/limrun-inc/go-sdk/internal/egress"
+	"github.com/limrun-inc/go-sdk/internal/guestapi"
 	"github.com/limrun-inc/go-sdk/session"
 	"github.com/limrun-inc/go-sdk/tunnel"
+	"github.com/limrun-inc/go-sdk/websocket/ios"
 )
 
 // RunOptions sets the working directory, environment and timeout of Run.
 // Cwd is relative to the guest user's home directory and defaults to ".".
 // Env entries have the form KEY=VALUE.
 type RunOptions = build.RunOptions
+
+// EnvUpdate changes the variables every later Run gets.
+type EnvUpdate = build.EnvUpdate
 
 // Point is a position on the screen, in pixels of Screenshot, from the
 // top-left corner.
@@ -61,22 +69,13 @@ const (
 
 // SSHAccess tells where the guest's SSH server can be reached once EnableSSH
 // returns.
-type SSHAccess struct {
-	// User is the guest account the key logs in as.
-	User string `json:"user"`
-	// Port is the guest port sshd listens on; forward a local port to it with
-	// StartPortForward.
-	Port int `json:"port"`
-}
+type SSHAccess = guestapi.SSHAccess
 
 // PortForwardOptions configures StartPortForward. Host is the local address to
 // listen on and defaults to 127.0.0.1. The tunnel runs in multiplexed mode
 // unless Mode says otherwise, and uses the client's WebSocket dialer unless
 // WebSocketDialer is set.
-type PortForwardOptions struct {
-	Host string
-	tunnel.TCPOptions
-}
+type PortForwardOptions = guestapi.PortForwardOptions
 
 // TapOptions configures Tap. Button defaults to the left button.
 type TapOptions struct {
@@ -106,6 +105,8 @@ type Client struct {
 	signal *control.Client
 	// restores maps a restore's request ID to its progress callback.
 	restores sync.Map
+	// simulators is the iOS simulators booted in the guest, as signaling reports them.
+	simulators simulatorWatch
 
 	keepAliveOnce    sync.Once
 	keepAliveSession string
@@ -176,6 +177,18 @@ func (c *Client) Run(ctx context.Context, commandLine string, opts *RunOptions) 
 	return c.daemon.Run(ctx, commandLine, opts)
 }
 
+// SetEnv changes the variables every later Run gets and returns the stored
+// names. A Run's own Env entry for the same name wins. The guest keeps the
+// values in memory until the instance ends.
+func (c *Client) SetEnv(ctx context.Context, update EnvUpdate) ([]string, error) {
+	return c.daemon.SetEnv(ctx, update)
+}
+
+// GetEnv returns the stored names. Values never leave the guest.
+func (c *Client) GetEnv(ctx context.Context) ([]string, error) {
+	return c.daemon.GetEnv(ctx)
+}
+
 // EnableSSH turns on the guest's SSH server and lets publicKey (one OpenSSH
 // public key line) log in. Password logins stay off. Reach the server with
 // StartPortForward(ctx, localPort, access.Port, nil).
@@ -187,6 +200,45 @@ func (c *Client) EnableSSH(ctx context.Context, publicKey string) (*SSHAccess, e
 	return &access, nil
 }
 
+// EgressHeaders are the domains whose requests from a macOS instance carry
+// headers, next to Limrun-Instance-Id, with no tunnel, and those headers. Give
+// them in the create spec's Egress.Headers, or to SetEgressHeaders on a
+// running instance.
+type EgressHeaders struct {
+	// Domains are exact names such as api.example.com, or *. wildcards that
+	// cover subdomains only.
+	Domains []string `json:"domains"`
+	// Values are header values, by name. They stay in the instance's memory,
+	// never stored with it.
+	Values map[string]string `json:"values,omitempty"`
+	// FromSecret maps header names to secret TIDs or name/<exact-name>, which
+	// the instance reads with its own role, so grant it secret:<target>:read.
+	FromSecret map[string]string `json:"fromSecret,omitempty"`
+}
+
+// SetEgressHeaders sets the domains whose requests from the instance carry
+// headers, next to Limrun-Instance-Id, with no tunnel, and those headers:
+// values, and secret references the instance reads with its role. Each call
+// replaces the whole set. Values stay in the instance's memory, never stored
+// with it, and a name may not be both a value and a secret. The guest's
+// network answers those domains itself and decrypts their HTTPS with a
+// certificate authority the guest trusts, so an app that pins certificates
+// cannot reach them; a tunnel's domain takes precedence. It needs a
+// full-control token, and the first call can take over a minute while the
+// guest trusts the inspection CA. It returns the set the
+// instance applied, which never holds a secret's value.
+//
+// A refused set fails with status 400, a secret that can never be read with
+// 503, and a secret read that may pass on retry with 502; match them with
+// limrun.IsDirectInstanceHTTPError.
+func (c *Client) SetEgressHeaders(ctx context.Context, set EgressHeaders) (*EgressHeaders, error) {
+	applied, err := egress.Put(ctx, c.http, egress.Set{Domains: set.Domains, Headers: set.Values, HeadersFromSecret: set.FromSecret})
+	if err != nil {
+		return nil, err
+	}
+	return &EgressHeaders{Domains: applied.Domains, Values: applied.Headers, FromSecret: applied.HeadersFromSecret}, nil
+}
+
 // RestoreSnapshotOptions configures RestoreSnapshot.
 type RestoreSnapshotOptions struct {
 	// Key is the asset name the instance saves its changes under when it
@@ -195,27 +247,30 @@ type RestoreSnapshotOptions struct {
 	// RestoreKeys are asset names, or name prefixes, to restore from, in order.
 	// They default to Key.
 	RestoreKeys []string
-	// OnProgress is called for every progress event the instance reports.
+	// EncryptionKey is a base64 AES-256 key, 32 random bytes, that encrypts the
+	// save and decrypts the restore. Limrun stores no copy, so a lost key makes
+	// the snapshot unreadable. Generate one with `openssl rand -base64 32`. An
+	// instance from before encrypted snapshots answers
+	// ErrSnapshotEncryptionUnsupported and restores nothing.
+	EncryptionKey string
+	// ExcludePaths are guest paths the save under Key leaves out, each with
+	// everything under it, such as build output or secrets. A path is absolute
+	// or relative to the guest user's home, and may use *, ? and [...] within a
+	// segment, a backslash escaping each, and ** for any number of segments, as
+	// in ~/**/node_modules. Matching ignores case, as the guest's disk does. Up
+	// to 100. They need Key and are fixed with it.
+	ExcludePaths []string
+	// OnProgress is called once per distinct state, and again as the download
+	// progresses.
 	OnProgress func(SnapshotProgress)
+	// Timeout bounds the wait for the restore to end on an instance that takes
+	// the request over HTTP. It defaults to twenty minutes, past the instance's
+	// own fifteen-minute bound.
+	Timeout time.Duration
 }
 
 // SnapshotProgress is a restore's progress, as the instance reports it.
-type SnapshotProgress struct {
-	// Phase is one of "resolving", "downloading", "extracting", "restored",
-	// "skipped" or "failed". New values may be added over time.
-	Phase string `json:"phase"`
-	// Key is the asset name the restore matched.
-	Key string `json:"key,omitempty"`
-	// MatchKind is "exact_hit" or "prefix_hit".
-	MatchKind string `json:"matchKind,omitempty"`
-	// Source tells whether the bytes came through the regional accelerator
-	// ("tag") or straight from storage ("direct").
-	Source     string `json:"source,omitempty"`
-	TotalBytes int64  `json:"totalBytes,omitempty"`
-	DoneBytes  int64  `json:"doneBytes,omitempty"`
-	Reason     string `json:"reason,omitempty"`
-	Message    string `json:"message,omitempty"`
-}
+type SnapshotProgress = daemonsnapshot.DesktopProgress
 
 // RestoreSnapshot restores a disk snapshot into the guest and sets the key the
 // instance saves under when it terminates. A snapshot is an asset of kind
@@ -225,12 +280,39 @@ type SnapshotProgress struct {
 // Each restore key is tried in order: its exact name first, then the newest
 // asset whose name starts with it, skipping snapshots saved on another macOS
 // build. Without RestoreKeys, Key is restored. Without either, nothing is
-// restored. Call it once the instance is ready and before using the guest;
+// restored, and the result is the save's state. Call it once the instance is ready and before using the guest;
 // asking again joins the restore already running. It returns the final
 // progress event, and OnProgress sees every event, with byte counts while
 // downloading. A stream that ends before a terminal phase (restored, skipped
 // or failed) is an error, returned with the last event seen.
+//
+// The request goes to the instance's POST /snapshot, and the restore is
+// followed on its status stream. An instance from before them takes the
+// request over signaling instead.
 func (c *Client) RestoreSnapshot(ctx context.Context, opts RestoreSnapshotOptions) (*SnapshotProgress, error) {
+	request := daemonsnapshot.DesktopRequest{Key: opts.Key, RestoreKeys: opts.RestoreKeys, EncryptionKey: opts.EncryptionKey, ExcludePaths: opts.ExcludePaths}
+	// Past limacvm's own fifteen-minute bound on a restore.
+	progress, err := daemonsnapshot.RestoreDesktop(ctx, c.http, request, opts.OnProgress, cmp.Or(opts.Timeout, 20*time.Minute))
+	if !errors.Is(err, daemonsnapshot.ErrUnavailable) {
+		return progress, err
+	}
+	// Every instance that encrypts snapshots takes POST /snapshot. An older one would ignore the
+	// key and save the guest unencrypted, so it gets no request at all.
+	if request.EncryptionKey != "" {
+		return nil, ErrSnapshotEncryptionUnsupported
+	}
+	return c.restoreOverSignaling(ctx, request, opts.OnProgress)
+}
+
+// ErrSnapshotEncryptionUnsupported means RestoreSnapshot was given an
+// EncryptionKey and the instance predates encrypted snapshots. Nothing was
+// restored, and the instance saves nothing. A new instance takes the key.
+var ErrSnapshotEncryptionUnsupported = errors.New("this instance predates encrypted disk snapshots, so it cannot take an encryption key; create a new instance")
+
+// restoreOverSignaling sends the request as a restoreSnapshot command, which
+// every instance takes. Progress arrives as restoreSnapshotProgress before the
+// result.
+func (c *Client) restoreOverSignaling(ctx context.Context, params daemonsnapshot.DesktopRequest, onProgress func(SnapshotProgress)) (*SnapshotProgress, error) {
 	id := control.ID()
 	var mu sync.Mutex
 	var last *SnapshotProgress
@@ -238,15 +320,11 @@ func (c *Client) RestoreSnapshot(ctx context.Context, opts RestoreSnapshotOption
 		mu.Lock()
 		last = &progress
 		mu.Unlock()
-		if opts.OnProgress != nil {
-			opts.OnProgress(progress)
+		if onProgress != nil {
+			onProgress(progress)
 		}
 	})
 	defer c.restores.Delete(id)
-	params := struct {
-		Key         string   `json:"key,omitempty"`
-		RestoreKeys []string `json:"restoreKeys,omitempty"`
-	}{opts.Key, opts.RestoreKeys}
 	// A restore downloads the whole disk, so it waits as long as ctx and the connection last.
 	data, err := c.signal.CallID(ctx, id, "restoreSnapshot", params, control.NoTimeout)
 	mu.Lock()
@@ -266,8 +344,8 @@ func (c *Client) RestoreSnapshot(ctx context.Context, opts RestoreSnapshotOption
 		return seen, err
 	}
 	if result.Progress != nil {
-		if opts.OnProgress != nil && (seen == nil || *seen != *result.Progress) {
-			opts.OnProgress(*result.Progress)
+		if onProgress != nil && (seen == nil || *seen != *result.Progress) {
+			onProgress(*result.Progress)
 		}
 		return result.Progress, nil
 	}
@@ -280,47 +358,14 @@ func (c *Client) RestoreSnapshot(ctx context.Context, opts RestoreSnapshotOption
 // DerivePortForwardURL returns the WebSocket URL that carries TCP connections
 // to remotePort inside the guest.
 func DerivePortForwardURL(apiURL string, remotePort int) (string, error) {
-	u, err := url.Parse(apiURL)
-	if err != nil {
-		return "", err
-	}
-	switch u.Scheme {
-	case "http":
-		u.Scheme = "ws"
-	case "https":
-		u.Scheme = "wss"
-	default:
-		return "", fmt.Errorf("unsupported apiUrl protocol for port forwarding: %s", u.Scheme)
-	}
-	u.Path = strings.TrimRight(u.Path, "/") + "/port-forward"
-	u.RawPath = ""
-	u.RawQuery = url.Values{"port": []string{strconv.Itoa(remotePort)}}.Encode()
-	u.Fragment = ""
-	return u.String(), nil
+	return guestapi.PortForwardURL(apiURL, remotePort)
 }
 
 // StartPortForward accepts TCP connections on localPort (on 127.0.0.1 unless
 // opts.Host is set) and carries each one to remotePort inside the guest. A
 // localPort of 0 picks a free port; read it from the tunnel's Address.
 func (c *Client) StartPortForward(ctx context.Context, localPort, remotePort int, opts *PortForwardOptions) (*tunnel.TCP, error) {
-	if err := tunnel.AssertPort(remotePort, "remotePort", 1, 65535); err != nil {
-		return nil, err
-	}
-	var o PortForwardOptions
-	if opts != nil {
-		o = *opts
-	}
-	if o.Mode == "" {
-		o.Mode = "multiplexed"
-	}
-	if o.WebSocketDialer == nil {
-		o.WebSocketDialer = c.dialer
-	}
-	remote, err := DerivePortForwardURL(c.http.URL, remotePort)
-	if err != nil {
-		return nil, err
-	}
-	return tunnel.StartTCP(ctx, remote, c.http.Token, o.Host, localPort, o.TCPOptions)
+	return c.guest().StartPortForward(ctx, localPort, remotePort, opts)
 }
 
 // TunnelOptions configures StartTunnel. As on iOS and Android, HTTP and HTTPS
@@ -425,6 +470,463 @@ type TrustedCACertificate = direct.TrustedCACertificate
 func (c *Client) AddCACertificate(ctx context.Context, pem string) (*TrustedCACertificate, error) {
 	trusted, err := c.http.AddCACertificate(ctx, pem)
 	return trusted, withReason(err)
+}
+
+// AuthDialogResult is the prompt AcceptAuthDialog answered.
+type AuthDialogResult struct {
+	// App is the process that showed the prompt: SecurityAgent, coreautha, or
+	// the app whose sheet asked.
+	App string `json:"app"`
+	// Message is the prompt's text.
+	Message string `json:"message"`
+}
+
+// AcceptAuthDialog answers the password prompt in front of the guest: macOS
+// asking for an administrator's or the keychain's password, in its own window
+// or as a sheet such as System Settings shows. The instance types the guest
+// user's name and password, limrun, presses Return, and returns once the
+// prompt closes. Drive the guest up to the prompt first. It fails when no
+// prompt is on the screen, or when the prompt stays open because it refused
+// the password.
+func (c *Client) AcceptAuthDialog(ctx context.Context) (*AuthDialogResult, error) {
+	var out AuthDialogResult
+	if err := c.call(ctx, "acceptAuthDialog", map[string]any{}, &out, acceptAuthDialogTimeout); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Permission is a privacy permission SetPermissions grants or revokes, as
+// listed under Privacy & Security in System Settings.
+type Permission string
+
+const (
+	PermissionAccessibility   Permission = "accessibility"
+	PermissionScreenRecording Permission = "screenRecording"
+	PermissionInputMonitoring Permission = "inputMonitoring"
+	PermissionPostEvents      Permission = "postEvents"
+	PermissionFullDiskAccess  Permission = "fullDiskAccess"
+	PermissionDeveloperTools  Permission = "developerTools"
+	PermissionRemoteDesktop   Permission = "remoteDesktop"
+)
+
+// PermissionChange is one permission SetPermissions sets for one app.
+type PermissionChange struct {
+	Permission Permission `json:"permission"`
+	// App is the app's bundle ID, its name, the path of its .app bundle, or the
+	// absolute path of an executable.
+	App string `json:"app"`
+	// Allowed grants the permission when true and revokes it when false.
+	Allowed bool `json:"allowed"`
+}
+
+// PermissionResult is a permission as SetPermissions left it.
+type PermissionResult struct {
+	Permission Permission `json:"permission"`
+	// App is the app as the change named it.
+	App string `json:"app"`
+	// Client is the bundle ID or executable path macOS records the permission
+	// for.
+	Client  string `json:"client"`
+	Allowed bool   `json:"allowed"`
+}
+
+// SetPermissions grants or revokes privacy permissions in the guest as System
+// Settings would, so an app can drive the screen or read protected files
+// without anyone clicking through Privacy & Security. It takes 1 to 64 changes
+// and applies them together in one pass, then returns their results in the
+// order of changes. Camera, microphone and other permissions macOS keeps per
+// user are not covered.
+func (c *Client) SetPermissions(ctx context.Context, changes []PermissionChange) ([]PermissionResult, error) {
+	var out struct {
+		Permissions []PermissionResult `json:"permissions"`
+	}
+	if err := c.call(ctx, "setPermissions", map[string]any{"permissions": changes}, &out, setPermissionsTimeout); err != nil {
+		return nil, err
+	}
+	return out.Permissions, nil
+}
+
+// AccessibilitySelector picks one element of the element tree, as on iOS. All
+// non-empty fields must match, and exactly one element may match, else the
+// command fails with the ambiguous_selector code. ElementType matches the
+// node's Type, such as Button; it, LabelContains and TitleContains compare
+// case-insensitively.
+type AccessibilitySelector = ios.AccessibilitySelector
+
+// AccessibilityPoint is a position on the screen, in pixels of Screenshot.
+type AccessibilityPoint = ios.AccessibilityPoint
+
+// ElementTreeFrame is an element's bounding box in pixels of Screenshot, from
+// the top-left corner. Its center is a valid Tap point.
+type ElementTreeFrame = ios.ElementTreeFrame
+
+// TapElementResult is the element TapElement activated; Method is "click" or
+// "ax".
+type TapElementResult = ios.TapElementResult
+
+// ElementResult is the element a command acted on.
+type ElementResult = ios.ElementResult
+
+// CommandError is a command the instance rejected, the same type as on iOS.
+// Match it with errors.As. The element commands set Code to element_not_found,
+// ambiguous_selector, no_focused_element, no_usable_frame, invalid_request,
+// unavailable, action_failed or, for AXWaitForElement, timeout; Written stays
+// empty on macOS.
+type CommandError = ios.CommandError
+
+// ElementTreeNode is one element of the guest's accessibility hierarchy.
+type ElementTreeNode struct {
+	// Type is Role without its AX prefix, such as Button.
+	Type            string  `json:"type"`
+	Role            string  `json:"role"`
+	Subrole         *string `json:"subrole,omitempty"`
+	RoleDescription string  `json:"role_description"`
+	// AXLabel is the description, else the title, else a static text's value,
+	// else a field's placeholder.
+	AXLabel *string `json:"AXLabel,omitempty"`
+	Title   *string `json:"title,omitempty"`
+	// AXValue is a string, a float64 or a bool; nil when the element has none.
+	AXValue any `json:"AXValue,omitempty"`
+	// AXUniqueID is the element's accessibilityIdentifier.
+	AXUniqueID *string `json:"AXUniqueId,omitempty"`
+	Help       *string `json:"help,omitempty"`
+	Enabled    bool    `json:"enabled"`
+	Focused    bool    `json:"focused,omitempty"`
+	Selected   bool    `json:"selected,omitempty"`
+	PID        int     `json:"pid"`
+	// Shortcut is a menu item's key equivalent, such as ⌘⇧E.
+	Shortcut *string `json:"shortcut,omitempty"`
+	// URL is a link's, web area's or document's address.
+	URL *string `json:"url,omitempty"`
+	// Edited says the document has unsaved changes.
+	Edited bool `json:"edited,omitempty"`
+	// Required says a form field must be filled in.
+	Required bool `json:"required,omitempty"`
+	// Invalid says why the element's value is invalid, such as "true" or
+	// "spelling"; nil when it is valid.
+	Invalid *string `json:"invalid,omitempty"`
+	// DomID is a web element's id attribute, in Safari and other WebKit views.
+	DomID *string `json:"domId,omitempty"`
+	// Minimized says a window is minimized to the Dock.
+	Minimized bool `json:"minimized,omitempty"`
+	// FullScreen says a window is full screen.
+	FullScreen bool `json:"fullScreen,omitempty"`
+	// Expanded says whether a disclosure triangle, outline row or combo box is
+	// open; nil when the element cannot expand.
+	Expanded *bool `json:"expanded,omitempty"`
+	// Actions are the element's Accessibility actions. Apple's standard ones
+	// go by their AXActionName, such as press and showMenu; an app's own
+	// actions by the name it gives them, for AXCustom.
+	// Any other action keeps its raw name, such as AXZoomWindow.
+	Actions  []string          `json:"actions"`
+	Frame    ElementTreeFrame  `json:"frame"`
+	AXFrame  string            `json:"AXFrame"`
+	Children []ElementTreeNode `json:"children,omitempty"`
+	// HasOffscreenChildren says VisibleOnly left out some of the children.
+	HasOffscreenChildren bool `json:"has_offscreen_children,omitempty"`
+	// Truncated says the server cut this element's children at its 4000
+	// element limit.
+	Truncated bool `json:"truncated,omitempty"`
+}
+
+// ElementTreeOptions configures ElementTree, ElementTreeNodes and
+// ReadElementTree: VisibleOnly skips children whose nonempty frames lie
+// outside the display (full-tree reads only), and WaitForIdleTimeout waits up
+// to 30 seconds for the screen to settle before answering.
+type ElementTreeOptions = accessibility.TreeOptions
+
+// ElementTreeRead is an element tree and whether the screen settled; Idle is
+// nil unless WaitForIdleTimeout was set.
+type ElementTreeRead = accessibility.TreeRead[ElementTreeNode]
+
+// FocusedElement is where typed text would go: Element is the element with
+// keyboard focus, without its children, or nil when none has it.
+type FocusedElement = accessibility.Focused[ElementTreeNode]
+
+// TapElementOptions configures TapElement. Activate is "click", the default,
+// to scroll the element into view when possible and click its center with the
+// mouse, or "ax" to press it through Accessibility (AXPress) without moving
+// the mouse. Timeout defaults to 90 seconds.
+type TapElementOptions = accessibility.TapOptions
+
+// elements sends the element commands macOS and Windows instances share.
+func (c *Client) elements() accessibility.Client[ElementTreeNode, AccessibilitySelector] {
+	return accessibility.Client[ElementTreeNode, AccessibilitySelector]{Call: c.call}
+}
+
+// ElementTree returns the accessibility hierarchy of the frontmost app as the
+// server's JSON text: an array of root elements, with any system prompt in
+// front of the app first. Pass a non-nil point to get the element there, with
+// its children.
+func (c *Client) ElementTree(ctx context.Context, point *AccessibilityPoint, opts ...ElementTreeOptions) (string, error) {
+	raw, _, err := c.elements().Tree(ctx, point, opts)
+	return raw, err
+}
+
+// ElementTreeNodes returns the parsed accessibility hierarchy; see ElementTree.
+func (c *Client) ElementTreeNodes(ctx context.Context, point *AccessibilityPoint, opts ...ElementTreeOptions) ([]ElementTreeNode, error) {
+	read, err := c.ReadElementTree(ctx, point, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return read.Tree, nil
+}
+
+// ReadElementTree returns the parsed accessibility hierarchy and whether the
+// screen settled; see ElementTree.
+func (c *Client) ReadElementTree(ctx context.Context, point *AccessibilityPoint, opts ...ElementTreeOptions) (*ElementTreeRead, error) {
+	return c.elements().ReadTree(ctx, point, opts)
+}
+
+// FocusedElement returns the element with keyboard focus.
+func (c *Client) FocusedElement(ctx context.Context) (*FocusedElement, error) {
+	return c.elements().Focused(ctx)
+}
+
+// TapElement activates the element the selector matches: by default with a
+// click at its center, after scrolling it into view.
+func (c *Client) TapElement(ctx context.Context, selector AccessibilitySelector, opts ...TapElementOptions) (*TapElementResult, error) {
+	return c.elements().Tap(ctx, selector, opts)
+}
+
+// IncrementElement increments a slider or stepper through Accessibility
+// (AXIncrement).
+func (c *Client) IncrementElement(ctx context.Context, selector AccessibilitySelector) (*ElementResult, error) {
+	return c.elements().Step(ctx, "incrementElement", selector)
+}
+
+// DecrementElement decrements a slider or stepper through Accessibility
+// (AXDecrement).
+func (c *Client) DecrementElement(ctx context.Context, selector AccessibilitySelector) (*ElementResult, error) {
+	return c.elements().Step(ctx, "decrementElement", selector)
+}
+
+// SetElementValue sets an element's AXValue directly, without key events.
+// Without a selector it targets the focused element.
+func (c *Client) SetElementValue(ctx context.Context, text string, selectors ...AccessibilitySelector) (*ElementResult, error) {
+	return c.elements().SetValue(ctx, text, selectors)
+}
+
+// AXActionName is one of Apple's standard Accessibility actions, by the
+// friendly name ElementTreeNode.Actions lists it under.
+type AXActionName string
+
+const (
+	AXActionPress           AXActionName = "press"
+	AXActionIncrement       AXActionName = "increment"
+	AXActionDecrement       AXActionName = "decrement"
+	AXActionConfirm         AXActionName = "confirm"
+	AXActionCancel          AXActionName = "cancel"
+	AXActionRaise           AXActionName = "raise"
+	AXActionShowMenu        AXActionName = "showMenu"
+	AXActionPick            AXActionName = "pick"
+	AXActionScrollToVisible AXActionName = "scrollToVisible"
+	AXActionShowAlternateUI AXActionName = "showAlternateUI"
+	AXActionShowDefaultUI   AXActionName = "showDefaultUI"
+)
+
+var axActionNames = map[AXActionName]bool{
+	AXActionPress: true, AXActionIncrement: true, AXActionDecrement: true,
+	AXActionConfirm: true, AXActionCancel: true, AXActionRaise: true,
+	AXActionShowMenu: true, AXActionPick: true, AXActionScrollToVisible: true,
+	AXActionShowAlternateUI: true, AXActionShowDefaultUI: true,
+}
+
+// Rect is a rectangle on the screen in pixels of Screenshot, from the
+// top-left corner.
+type Rect = ElementTreeFrame
+
+// WindowState is the state AXSetWindowState puts a window in.
+type WindowState string
+
+const (
+	WindowStateMinimized  WindowState = "minimized"
+	WindowStateFullScreen WindowState = "fullScreen"
+	WindowStateNormal     WindowState = "normal"
+)
+
+// TextRange is a span of an element's text, in UTF-16 code units as
+// JavaScript and NSString count them, that AXFindText found. Frame is where
+// the text is on the screen; nil when the app does not report it.
+type TextRange = accessibility.TextRange
+
+// AXFindTextOptions configures AXFindText: IgnoreCase matches text regardless
+// of case.
+type AXFindTextOptions = accessibility.FindTextOptions
+
+// AXMenuOptions configures AXSelectMenuItem and AXListMenuItems: BundleID
+// picks the running app whose menu bar to use; empty means the frontmost app.
+type AXMenuOptions = accessibility.MenuOptions
+
+// MenuItem is an item of an app's menu bar, as AXListMenuItems returns it.
+// Shortcut is the item's key equivalent, such as ⌘⇧E, and Checked says a
+// toggle item shows a checkmark.
+type MenuItem = accessibility.MenuItem
+
+// MenuSelection is the menu item AXSelectMenuItem pressed: Path holds the
+// titles as the app spells them.
+type MenuSelection = accessibility.MenuSelection
+
+// AXWaitForElementOptions configures AXWaitForElement: Gone waits until no
+// element matches instead of until one does, and Timeout, at most 60 seconds,
+// defaults to 10 seconds. It is the iOS client's type.
+type AXWaitForElementOptions = ios.AXWaitForElementOptions
+
+// The AX methods act on the element the selector matches through
+// Accessibility, without moving the mouse, and return that element without
+// its children. An element that does not list the action in its Actions, or
+// cannot take the change, fails the command with the action_failed code.
+
+// AXAction performs one of Apple's standard Accessibility actions, for when
+// the action is chosen at run time; AXPress and its siblings name each one.
+// Use AXCustom for an action the app defines.
+func (c *Client) AXAction(ctx context.Context, selector AccessibilitySelector, action AXActionName) (*ElementTreeNode, error) {
+	if !axActionNames[action] {
+		return nil, fmt.Errorf("%q is not a standard Accessibility action; use AXCustom for an app's own actions", action)
+	}
+	return c.elements().Act(ctx, string(action), &selector, nil)
+}
+
+// AXPress presses a button, menu item, checkbox or other control.
+func (c *Client) AXPress(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.AXAction(ctx, selector, AXActionPress)
+}
+
+// AXIncrement increments a slider or stepper.
+func (c *Client) AXIncrement(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.AXAction(ctx, selector, AXActionIncrement)
+}
+
+// AXDecrement decrements a slider or stepper.
+func (c *Client) AXDecrement(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.AXAction(ctx, selector, AXActionDecrement)
+}
+
+// AXConfirm confirms the element, as Return does in a text field or a combo
+// box.
+func (c *Client) AXConfirm(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.AXAction(ctx, selector, AXActionConfirm)
+}
+
+// AXCancel cancels the element, as Escape does, such as a sheet or a search
+// field.
+func (c *Client) AXCancel(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.AXAction(ctx, selector, AXActionCancel)
+}
+
+// AXRaise brings a window to the front of its app.
+func (c *Client) AXRaise(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.AXAction(ctx, selector, AXActionRaise)
+}
+
+// AXShowMenu opens the element's context menu.
+func (c *Client) AXShowMenu(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.AXAction(ctx, selector, AXActionShowMenu)
+}
+
+// AXPick picks the element, such as a menu item or a pop-up button's choice.
+func (c *Client) AXPick(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.AXAction(ctx, selector, AXActionPick)
+}
+
+// AXScrollToVisible scrolls the element's scroll views until it is on the
+// screen.
+func (c *Client) AXScrollToVisible(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.AXAction(ctx, selector, AXActionScrollToVisible)
+}
+
+// AXShowAlternateUI shows the element's alternate controls, such as the ones
+// a toolbar or a notification reveals on hover.
+func (c *Client) AXShowAlternateUI(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.AXAction(ctx, selector, AXActionShowAlternateUI)
+}
+
+// AXShowDefaultUI hides the controls AXShowAlternateUI showed.
+func (c *Client) AXShowDefaultUI(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.AXAction(ctx, selector, AXActionShowDefaultUI)
+}
+
+// AXCustom performs an action the app defines, by the name the element's
+// Actions lists it under, such as "Archive".
+func (c *Client) AXCustom(ctx context.Context, selector AccessibilitySelector, name string) (*ElementTreeNode, error) {
+	return c.elements().Act(ctx, "custom", &selector, map[string]any{"name": name})
+}
+
+// AXFocus gives the element keyboard focus.
+func (c *Client) AXFocus(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.elements().Act(ctx, "focus", &selector, nil)
+}
+
+// AXSelect selects or deselects the element, such as a row of a table or an
+// outline, or a tab.
+func (c *Client) AXSelect(ctx context.Context, selector AccessibilitySelector, selected bool) (*ElementTreeNode, error) {
+	return c.elements().Act(ctx, "select", &selector, map[string]any{"selected": selected})
+}
+
+// AXExpand opens a disclosure triangle, an outline row or a combo box.
+func (c *Client) AXExpand(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.elements().Act(ctx, "expand", &selector, nil)
+}
+
+// AXCollapse closes a disclosure triangle, an outline row or a combo box.
+func (c *Client) AXCollapse(ctx context.Context, selector AccessibilitySelector) (*ElementTreeNode, error) {
+	return c.elements().Act(ctx, "collapse", &selector, nil)
+}
+
+// AXSelectText selects length UTF-16 code units of a text element's text from
+// location, as a TextRange from AXFindText gives them. A nil selector targets
+// the focused element.
+func (c *Client) AXSelectText(ctx context.Context, selector *AccessibilitySelector, location, length int) (*ElementTreeNode, error) {
+	return c.elements().Act(ctx, "selectText", selector, map[string]any{"location": location, "length": length})
+}
+
+// AXReplaceText replaces a text element's selected text with text, or inserts
+// it at the insertion point, without key events. A nil selector targets the
+// focused element.
+func (c *Client) AXReplaceText(ctx context.Context, selector *AccessibilitySelector, text string) (*ElementTreeNode, error) {
+	return c.elements().Act(ctx, "replaceText", selector, map[string]any{"text": text})
+}
+
+// AXSetFrame moves and resizes a window to frame.
+func (c *Client) AXSetFrame(ctx context.Context, selector AccessibilitySelector, frame Rect) (*ElementTreeNode, error) {
+	return c.elements().Act(ctx, "setFrame", &selector, map[string]any{"frame": frame})
+}
+
+// AXSetWindowState minimizes a window, makes it full screen, or returns it to
+// normal.
+func (c *Client) AXSetWindowState(ctx context.Context, selector AccessibilitySelector, state WindowState) (*ElementTreeNode, error) {
+	return c.elements().Act(ctx, "setWindowState", &selector, map[string]any{"state": state})
+}
+
+// AXFindText returns every occurrence, up to 100, of text in a text element's
+// value, with its frame on the screen when the app reports one. A nil
+// selector searches the focused element.
+func (c *Client) AXFindText(ctx context.Context, selector *AccessibilitySelector, text string, opts ...AXFindTextOptions) ([]TextRange, error) {
+	return c.elements().FindText(ctx, selector, text, opts)
+}
+
+// AXSelectMenuItem presses the item at path in the menu bar, such as
+// []string{"File", "Export as PDF…"}, without opening the menus. Titles match
+// exactly, else regardless of case with "..." standing for "…". A missing
+// title fails with the element_not_found code and a message that lists the
+// titles at that level; a disabled item fails with action_failed.
+func (c *Client) AXSelectMenuItem(ctx context.Context, path []string, opts ...AXMenuOptions) (*MenuSelection, error) {
+	return c.elements().SelectMenuItem(ctx, path, opts)
+}
+
+// AXListMenuItems returns the menu items under path, or the whole menu bar
+// when path is empty. Separators are left out.
+func (c *Client) AXListMenuItems(ctx context.Context, path []string, opts ...AXMenuOptions) ([]MenuItem, error) {
+	return c.elements().ListMenuItems(ctx, path, opts)
+}
+
+// AXWaitForElement waits until an element matches the selector and returns
+// the first match, without its children. With opts.Gone it waits until none
+// matches and returns nil. The instance checks every 250 milliseconds;
+// running out of time fails with the timeout code.
+func (c *Client) AXWaitForElement(ctx context.Context, selector AccessibilitySelector, opts ...AXWaitForElementOptions) (*ElementTreeNode, error) {
+	return c.elements().WaitForElement(ctx, selector, opts)
 }
 
 // PersistOption persists a capture to Limrun's bucket after it stops; a nil
@@ -750,12 +1252,21 @@ const (
 	launchAppTimeout = 90 * time.Second
 	// installAppTimeout covers downloading the whole archive before the install.
 	installAppTimeout = 10 * time.Minute
+	// The instance waits up to 10 seconds for the prompt to close, after it has
+	// typed into it.
+	acceptAuthDialogTimeout = 60 * time.Second
+	// The instance applies all of SetPermissions' changes in one pass.
+	setPermissionsTimeout = 60 * time.Second
 )
 
 // call sends a command on the signaling WebSocket and decodes its reply into out.
 func (c *Client) call(ctx context.Context, kind string, params, out any, timeout time.Duration) error {
 	data, err := c.signal.Call(ctx, kind, params, timeout)
 	if err != nil {
+		var rejected *control.CommandError
+		if errors.As(err, &rejected) {
+			return &CommandError{Message: rejected.Message, Code: rejected.Code, Written: rejected.Written}
+		}
 		return err
 	}
 	if out != nil {
@@ -771,7 +1282,14 @@ func (c *Client) handleMessage(data json.RawMessage) bool {
 		ID       string            `json:"id"`
 		Progress *SnapshotProgress `json:"progress"`
 	}
-	if json.Unmarshal(data, &msg) != nil || msg.Type != "restoreSnapshotProgress" {
+	if json.Unmarshal(data, &msg) != nil {
+		return false
+	}
+	if msg.Type == "simulatorsChanged" {
+		c.simulatorsChanged(data)
+		return true
+	}
+	if msg.Type != "restoreSnapshotProgress" {
 		return false
 	}
 	if f, ok := c.restores.Load(msg.ID); ok && msg.Progress != nil {
@@ -780,23 +1298,5 @@ func (c *Client) handleMessage(data json.RawMessage) bool {
 	return true
 }
 
-// withReason replaces a JSON error body with the message or reason it carries,
-// so the error reads as the server's text rather than raw JSON.
-func withReason(err error) error {
-	var he *direct.HTTPError
-	if !errors.As(err, &he) {
-		return err
-	}
-	var body struct {
-		Message string `json:"message"`
-		Reason  string `json:"reason"`
-	}
-	if json.Unmarshal([]byte(he.Body), &body) == nil {
-		if body.Message != "" {
-			he.Body = body.Message
-		} else if body.Reason != "" {
-			he.Body = body.Reason
-		}
-	}
-	return err
-}
+// withReason makes an error read as the server's reason rather than raw JSON.
+func withReason(err error) error { return direct.WithReason(err) }

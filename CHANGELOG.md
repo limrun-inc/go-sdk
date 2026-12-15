@@ -1,5 +1,167 @@
 # Changelog
 
+## [0.28.0](https://github.com/limrun-inc/go-sdk/compare/v0.27.0...v0.28.0) (2026-12-14)
+
+
+### Features
+
+* **ios:** sample stacks and report memory with only the API URL and token ([#122](https://github.com/limrun-inc/go-sdk/issues/122)) ([9c1f141](https://github.com/limrun-inc/go-sdk/commit/9c1f141d66f5b960248e56a38dcb0e3c4a301926))
+
+## [0.27.0](https://github.com/limrun-inc/go-sdk/compare/v0.26.0...v0.27.0) (2026-12-14)
+
+
+### Features
+
+* **windows:** disk snapshots on Windows instances ([#119](https://github.com/limrun-inc/go-sdk/issues/119)) ([8d329ed](https://github.com/limrun-inc/go-sdk/commit/8d329ed3fee2a2d489c5ea8746bfdff9e38d88f9))
+
+## [0.26.0](https://github.com/limrun-inc/go-sdk/compare/v0.25.1...v0.26.0) (2026-12-14)
+
+
+### Features
+
+* **windows:** match an empty Value and list the text actions ([#115](https://github.com/limrun-inc/go-sdk/issues/115)) ([ae0e9ad](https://github.com/limrun-inc/go-sdk/commit/ae0e9ad0e3f82284eeb2f7256785d5e0b23dcb89))
+
+
+### Bug Fixes
+
+* **syncfolder:** warn when an ignore pattern drops a file tracked in git ([#118](https://github.com/limrun-inc/go-sdk/issues/118)) ([53a28e9](https://github.com/limrun-inc/go-sdk/commit/53a28e936e37e4c78081ca600b3edf6589389b15))
+
+## [0.25.1](https://github.com/limrun-inc/go-sdk/compare/v0.25.0...v0.25.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* SetEnv and GetEnv for variables every later sandbox command gets ([78f4c66](https://github.com/limrun-inc/go-sdk/commit/78f4c6606f706acc0b88638c6de425c25cb6cd1a))
+
+## [0.25.0](https://github.com/limrun-inc/go-sdk/compare/v0.24.0...v0.25.0) (2026-12-11)
+
+
+### Features
+
+* **windows:** native UI Automation keys for Windows elements ([#111](https://github.com/limrun-inc/go-sdk/issues/111)) ([6ca48cf](https://github.com/limrun-inc/go-sdk/commit/6ca48cf29cf66876511dba7dfe61308db5db3a32))
+
+## [0.24.0](https://github.com/limrun-inc/go-sdk/compare/v0.23.0...v0.24.0) (2026-12-11)
+
+
+### Features
+
+* **windows:** run, files, folder sync, port forwarding, SSH and element commands in the Windows client ([#107](https://github.com/limrun-inc/go-sdk/issues/107)) ([ad2f2a8](https://github.com/limrun-inc/go-sdk/commit/ad2f2a84f2e73f4964fd61dfee08485f397c2e24))
+
+## [0.23.0](https://github.com/limrun-inc/go-sdk/compare/v0.22.0...v0.23.0) (2026-12-10)
+
+
+### Features
+
+* document the foldable Android model ([#99](https://github.com/limrun-inc/go-sdk/issues/99)) ([1cb6c86](https://github.com/limrun-inc/go-sdk/commit/1cb6c8696db27473a48aa05c56f9c9aa0b469324))
+* **ios:** sample an app's call stacks and report its memory ([#42](https://github.com/limrun-inc/go-sdk/issues/42)) ([049ba37](https://github.com/limrun-inc/go-sdk/commit/049ba3747c6a04edb8adc9d8da7c598cf907d274))
+
+
+### Bug Fixes
+
+* leave a Windows guest's size to the API, as for a Mac ([#103](https://github.com/limrun-inc/go-sdk/issues/103)) ([62777b5](https://github.com/limrun-inc/go-sdk/commit/62777b5aa5325c26b225dbc50f6af760b8aaee16))
+
+
+### Documentation
+
+* the foldable Android model runs Android 14 to 17 ([#105](https://github.com/limrun-inc/go-sdk/issues/105)) ([9efcf3a](https://github.com/limrun-inc/go-sdk/commit/9efcf3a397e7ea6a3fe6af281ad0f95387915259))
+
+## [0.22.0](https://github.com/limrun-inc/go-sdk/compare/v0.21.2...v0.22.0) (2026-12-09)
+
+
+### Features
+
+* **android:** stream the battery estimate and list saved battery captures ([#94](https://github.com/limrun-inc/go-sdk/issues/94)) ([892f317](https://github.com/limrun-inc/go-sdk/commit/892f3170090eac2fcda74f58ada67bc906b5c650))
+
+
+### Bug Fixes
+
+* offer Windows instances in one size, 4c15g ([#98](https://github.com/limrun-inc/go-sdk/issues/98)) ([98d81ff](https://github.com/limrun-inc/go-sdk/commit/98d81ff92581370e7fd4b9e4e9dc2efd849c498c))
+
+## [0.21.2](https://github.com/limrun-inc/go-sdk/compare/v0.21.1...v0.21.2) (2026-12-09)
+
+
+### Features
+
+* name an Xcode instance at create ([#84](https://github.com/limrun-inc/go-sdk/issues/84)) ([0aa699c](https://github.com/limrun-inc/go-sdk/commit/0aa699cf9c3aaf9b0c461dffae9e97c45600c1e0))
+* Windows instances ([#83](https://github.com/limrun-inc/go-sdk/issues/83)) ([3f849cb](https://github.com/limrun-inc/go-sdk/commit/3f849cb039f5deb4fccdbb4b2ba8fdafc49f56db))
+
+
+### Chores
+
+* release 0.21.2 ([#100](https://github.com/limrun-inc/go-sdk/issues/100)) ([85819c4](https://github.com/limrun-inc/go-sdk/commit/85819c492af04ec1f850fb5810d2fb7a4f6e5e07))
+
+
+### Documentation
+
+* add a cover image to the README ([#78](https://github.com/limrun-inc/go-sdk/issues/78)) ([ee92ece](https://github.com/limrun-inc/go-sdk/commit/ee92ece337b71211a0fa672c167cf27e7d1ce499))
+
+## [0.21.1](https://github.com/limrun-inc/go-sdk/compare/v0.21.0...v0.21.1) (2026-12-07)
+
+
+### Features
+
+* **macos:** read and act on a Mac's element tree ([#85](https://github.com/limrun-inc/go-sdk/issues/85)) ([10ec3b6](https://github.com/limrun-inc/go-sdk/commit/10ec3b634ce706a28c430bcd2ff094e919f5f2fa))
+
+
+### Chores
+
+* release 0.21.1 ([#96](https://github.com/limrun-inc/go-sdk/issues/96)) ([f965fe3](https://github.com/limrun-inc/go-sdk/commit/f965fe39340007cb983fbfb914a18da2ff6432f4))
+
+## [0.21.0](https://github.com/limrun-inc/go-sdk/compare/v0.20.0...v0.21.0) (2026-12-07)
+
+
+### Features
+
+* macOS egress headers on the running instance, and header secrets ([#66](https://github.com/limrun-inc/go-sdk/issues/66)) ([234fec1](https://github.com/limrun-inc/go-sdk/commit/234fec16fc3c06f205b2d07065d5911a77987fe3))
+* name a private tunnel on Xcode instances ([#92](https://github.com/limrun-inc/go-sdk/issues/92)) ([4e5ef26](https://github.com/limrun-inc/go-sdk/commit/4e5ef26a6421be627f77c849a913b0adc8efe59a))
+
+
+### Bug Fixes
+
+* **deps:** require Go 1.26 and update x/net and x/text ([#91](https://github.com/limrun-inc/go-sdk/issues/91)) ([2b2e89f](https://github.com/limrun-inc/go-sdk/commit/2b2e89f8e276f766fab2bebf73b3213f60fa2536))
+
+
+### Chores
+
+* annotate gosec findings that are safe in context ([#93](https://github.com/limrun-inc/go-sdk/issues/93)) ([6626b2b](https://github.com/limrun-inc/go-sdk/commit/6626b2b0c3b0f021e04ffbcf4e87f0480c77b1cd))
+* scope code scanning to shipped code and patch x/net and x/text ([#87](https://github.com/limrun-inc/go-sdk/issues/87)) ([4e7077e](https://github.com/limrun-inc/go-sdk/commit/4e7077ebbda60c03d9e797a521dea70a98df8ddf))
+
+## [0.20.0](https://github.com/limrun-inc/go-sdk/compare/v0.19.0...v0.20.0) (2026-12-05)
+
+
+### Features
+
+* **macos:** grant and revoke guest privacy permissions with SetPermissions ([#80](https://github.com/limrun-inc/go-sdk/issues/80)) ([e53e95d](https://github.com/limrun-inc/go-sdk/commit/e53e95d9deb5feae13cb2517f5d62408a292f6ae))
+
+## [0.19.0](https://github.com/limrun-inc/go-sdk/compare/v0.18.0...v0.19.0) (2026-12-05)
+
+
+### Features
+
+* name a private tunnel on Gradle instances ([#77](https://github.com/limrun-inc/go-sdk/issues/77)) ([0944195](https://github.com/limrun-inc/go-sdk/commit/094419505c1f2210c7dabff27f98a54d1a9f45bf))
+
+## [0.18.0](https://github.com/limrun-inc/go-sdk/compare/v0.17.0...v0.18.0) (2026-12-04)
+
+
+### Features
+
+* follow snapshot restores over the instance's status stream ([#72](https://github.com/limrun-inc/go-sdk/issues/72)) ([49407ef](https://github.com/limrun-inc/go-sdk/commit/49407efecbfe9d92ccd9e7266a2376a5615ca155))
+* **macos:** answer the guest's password prompt with AcceptAuthDialog ([#79](https://github.com/limrun-inc/go-sdk/issues/79)) ([2eba133](https://github.com/limrun-inc/go-sdk/commit/2eba1334fe8371fed4051df84e28e817c2fa7e3f))
+* **macos:** exclude paths from a disk snapshot save ([#74](https://github.com/limrun-inc/go-sdk/issues/74)) ([1c4f1ff](https://github.com/limrun-inc/go-sdk/commit/1c4f1ff4b96779dcd2c2f5c40e4b7fda71d25e3a))
+
+
+### Chores
+
+* remove leftover Stainless references ([#67](https://github.com/limrun-inc/go-sdk/issues/67)) ([778fcc3](https://github.com/limrun-inc/go-sdk/commit/778fcc3d006ef6a6316d0f90537e216303bb9c7e))
+
+## [0.17.0](https://github.com/limrun-inc/go-sdk/compare/v0.16.0...v0.17.0) (2026-12-02)
+
+
+### Features
+
+* **assets:** accept the macos platform ([#61](https://github.com/limrun-inc/go-sdk/issues/61)) ([68ff796](https://github.com/limrun-inc/go-sdk/commit/68ff796bd52049ffde328b5330999e6c4d80f88a))
+* save app performance samples as performance captures on Android and iOS ([#65](https://github.com/limrun-inc/go-sdk/issues/65)) ([86cb8dd](https://github.com/limrun-inc/go-sdk/commit/86cb8dd43c58e1427bb7a4e39d6fbbe8cd060de7))
+
 ## [0.16.0](https://github.com/limrun-inc/go-sdk/compare/v0.15.0...v0.16.0) (2026-11-30)
 
 

@@ -398,6 +398,16 @@ type response struct {
 
 // NewClient creates a new WebSocket client and connects to the given API URL.
 func NewClient(apiURL, token string, opts ...Option) (*Client, error) {
+	c := newClient(apiURL, token, opts...)
+	if err := c.connect(); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// newClient is a Client with NewClient's defaults and opts, not yet connected. The calls that
+// need only HTTP use it as it is.
+func newClient(apiURL, token string, opts ...Option) *Client {
 	c := &Client{
 		apiURL:             apiURL,
 		token:              token,
@@ -409,11 +419,7 @@ func NewClient(apiURL, token string, opts ...Option) (*Client, error) {
 	for _, opt := range opts {
 		opt(c)
 	}
-
-	if err := c.connect(); err != nil {
-		return nil, err
-	}
-	return c, nil
+	return c
 }
 
 // signalingURL converts an http(s) API URL into the ws(s) signaling endpoint
@@ -561,7 +567,9 @@ type CommandError struct {
 	Message string
 	// Code is the reason, stable to branch on: no_focused_element, covered_by_keyboard,
 	// element_not_found, ambiguous_selector, ambiguous_focus, no_usable_frame, busy,
-	// invalid_request, unavailable, input_failed or internal. New codes may appear.
+	// invalid_request, unavailable, input_failed, internal, action_failed (an AX method's
+	// element cannot take the action) or timeout (AXWaitForElement ran out of time). New
+	// codes may appear.
 	Code string
 	// Written is set by TypeText, SetElementValue and PressKey: WrittenNone when nothing reached
 	// the app, so a retry cannot double the text, and WrittenUnknown when input had started.

@@ -17,6 +17,8 @@ Create a client with `limrun.NewClient()`. It reads `LIM_API_KEY` and
 | `XcodeInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete`, `CreateClient`, `CreateClientWithCredentials`, `ListBuildLogs`, `ListBazelBuildLogs`, `GetSnapshot`, `BindSnapshotKey`, `FollowSnapshot` |
 | `GradleInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete`, `CreateClient`, `ListBuildLogs`, `GetSnapshot`, `BindSnapshotKey`, `FollowSnapshot` |
 | `MacosInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete`, `CreateClient`, `CreateClientWithCredentials` |
+| `Proxies` | `New(ctx, organizationID, params)`, `List(ctx, organizationID)`, `Update(ctx, organizationID, id, params)`, `Delete(ctx, organizationID, id)` |
+| `WindowsInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete`, `CreateClient`, `CreateClientWithCredentials` |
 | `Assets` | `List`, `Get`, `GetOrNew`, `GetOrUpload`, `Update`, `CreateUploadURL`, `Delete` |
 | `AccessTokens` | `New`, `Revoke` |
 | `XcodeSnapshots`, `IosSnapshots`, `GradleSnapshots` | `List`, `Get`, `Delete`, scoped by organization |
@@ -34,7 +36,11 @@ instance-gone errors.
 
 Gradle instances take `Spec.Snapshot` at creation, with a key and restore keys
 like Xcode's. `FollowSnapshot` and the standalone `FollowGradleSnapshot` follow
-the restore after creation or the save at deletion the same way.
+the restore after creation or the save at deletion the same way. To keep the
+keys off the instance's spec, or to encrypt the snapshot, tell the running
+instance instead: the Gradle client's `RestoreSnapshot` sends the keys and an
+optional `EncryptionKey`, then reports the restore to `OnUpdate`, with
+`DoneBytes` as the download moves. Limrun stores no copy of the encryption key.
 
 A macOS disk snapshot keeps the files the guest changed between instances and
 restores only onto the macOS build that saved it. It is an asset of kind
@@ -45,14 +51,24 @@ on the names it restores from, wildcarded for prefixes such as
 `asset:name/my-mac*:read`, and create, upload and update on the name it saves
 under. Once the instance is ready, the guest client's `RestoreSnapshot` restores
 the first match of its restore keys, streams progress to `OnProgress`, and sets
-the key the instance saves under when it terminates. The instance reports that
-save in `Status.Snapshot.Save`.
+the key the instance saves under when it terminates. An `EncryptionKey`
+encrypts the save and decrypts the restore; Limrun stores no copy, so a lost key
+makes the snapshot unreadable. The instance reports that save in
+`Status.Snapshot.Save`.
+
+A Windows disk snapshot works the same way, as an asset of kind
+`WindowsSnapshot` (`AssetListParamsKindFilterWindowsSnapshot`) that restores only
+onto an image of the same Windows build and lineage, named by
+`Metadata.CompatKey`. The Windows client's `RestoreSnapshot` answers
+`windows.ErrSnapshotsUnavailable` on an image that keeps no snapshots, or an
+instance that is gone.
 
 ## Instance clients
 
 Pass a ready instance to its service's `CreateClient` method. For an API URL and
 token, construct a client directly with `ios.NewClient`, `android.NewClient`,
-`build.NewXcodeClient`, `build.NewGradleClient`, or `macos.NewClient`.
+`build.NewXcodeClient`, `build.NewGradleClient`, `macos.NewClient`, or
+`windows.NewClient`.
 
 | Package | Operations |
 | --- | --- |
@@ -60,6 +76,7 @@ token, construct a client directly with `ios.NewClient`, `android.NewClient`,
 | `websocket/android` | Screenshots, UIAutomator selectors and actions, app installation and launch, `WatchApp`, crash and ANR callbacks, ADB shell and tunnels, logcat, files, app sync, camera and microphone input, Wi-Fi bandwidth, recordings, session captures, and destination tunnels |
 | `build` | Xcode and Gradle execution, shell commands, process output and cancellation, resumable build logs, XCTest and store-upload events, file sync and download, simulator attachment, Xcode selection, and Bazel remote execution |
 | `macos` | Shell commands as the guest user (`Run`), folder sync into the guest (`Sync`), file transfer and management (`PushFile`, `Pull`, `ListFiles`, `DeleteFile`), SSH access (`EnableSSH`), TCP port forwarding into the guest (`StartPortForward`), disk snapshot restores (`RestoreSnapshot`), screenshots, and mouse and keyboard input (`Tap`, `TypeText`, `PressKey`, `Scroll`, `Drag`) |
+| `windows` | Screenshots, mouse and keyboard input (`Tap`, `TypeText`, `PressKey`, `Scroll`, `Drag`), apps (`ListApps`, `LaunchApp`, `TerminateApp`, and `InstallApp` from an `.msi` or `.exe` URL), PowerShell and cmd commands (`Exec`), and trusted CA certificates (`AddCACertificate`) |
 
 Close iOS and Android clients with `Close`. Control connections reconnect with
 bounded backoff. Requests in flight fail when their connection drops; callers
@@ -98,6 +115,7 @@ go doc github.com/limrun-inc/go-sdk/websocket/android.Client
 go doc github.com/limrun-inc/go-sdk/build.XcodeClient
 go doc github.com/limrun-inc/go-sdk/build.GradleClient
 go doc github.com/limrun-inc/go-sdk/macos.Client
+go doc github.com/limrun-inc/go-sdk/windows.Client
 go doc github.com/limrun-inc/go-sdk/tunnel
 ```
 

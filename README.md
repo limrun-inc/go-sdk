@@ -1,3 +1,5 @@
+![Limrun Go SDK](https://raw.githubusercontent.com/limrun-inc/go-sdk/main/.github/cover.png)
+
 # Limrun Go API Library
 
 <!-- x-release-please-start-version -->
@@ -6,12 +8,11 @@
 
 <!-- x-release-please-end -->
 
-The Limrun Go library provides access to the [Limrun API](https://lim.run),
+The Limrun Go library provides access to the [Limrun API](https://docs.limrun.com),
 iOS simulators, Android emulators, macOS virtual machines, and Xcode and Gradle
 build sandboxes.
 It includes app monitoring, log streams, file sync, and network tunnels.
 
-The REST client is generated with [Stainless](https://www.stainless.com/).
 The instance clients and helpers follow the TypeScript SDK's protocols.
 
 See the [examples index](examples/README.md) for the Go equivalents of all TypeScript SDK examples, including simulator monitoring, builds, recording, and fullstack integration.
@@ -33,7 +34,7 @@ Or to pin the version:
 <!-- x-release-please-start-version -->
 
 ```sh
-go get -u 'github.com/limrun-inc/go-sdk@v0.16.0'
+go get -u 'github.com/limrun-inc/go-sdk@v0.28.0'
 ```
 
 <!-- x-release-please-end -->
@@ -94,7 +95,7 @@ grants include both runtime control and lifecycle management. See the
 
 ## Requirements
 
-This library requires Go 1.25+.
+This library requires Go 1.26+.
 
 For production builds, use a currently supported Go release with the latest security patches.
 
@@ -152,7 +153,15 @@ Xcode and Gradle instance services also provide `CreateClient`, with build
 operations defined in the `build` package. `MacosInstances.CreateClient` returns
 a client from the `macos` package that runs shell commands, syncs folders and
 moves files in and out of the guest, enables SSH, forwards ports into the guest,
-and drives its screen.
+and drives its screen. `WindowsInstances.CreateClient` returns a client from the
+`windows` package that runs PowerShell or cmd commands, syncs folders and moves
+files in and out of the guest, enables SSH, forwards ports into the guest,
+drives the screen, reads and acts on its elements through UI Automation with the
+macOS client's element methods, and installs, launches and stops apps. Its
+element trees and `windows.Selector` use UI Automation's own property names,
+such as `AutomationId`, `Name` and `ControlType`. Windows guest paths
+are absolute, such as `C:\work\app`, or relative to the logged-on user's profile
+folder, such as `~\app`.
 
 Android screen recordings include speaker audio by default. Pass
 `&android.RecordingOptions{Audio: limrun.BoolPtr(false)}` for silent video.
@@ -200,6 +209,136 @@ progress, err := guest.RestoreSnapshot(ctx, macos.RestoreSnapshotOptions{
 
 `progress.Phase` ends as `restored`, `skipped` or `failed`. Delete the instance
 with `client.MacosInstances.Delete` when you are done.
+
+To encrypt the snapshot, set `EncryptionKey` to a base64 AES-256 key, such as
+the output of `openssl rand -base64 32`, on every restore of that snapshot.
+Limrun stores no copy, so a lost key makes the snapshot unreadable.
+
+To keep build output or secrets out of the snapshot, set `ExcludePaths` with
+the key, such as `[]string{"~/**/node_modules", "~/MyApp/.env"}`. Each path,
+absolute or relative to the guest user's home, leaves out what it names and
+everything under it.
+
+### Keep a Windows guest's changes between instances
+
+A Windows instance keeps a disk snapshot the same way: an asset of kind
+`WindowsSnapshot` holding what the guest changed, such as installed apps and
+tools, services, scheduled tasks, certificates, and the user's files and
+settings. The role grants it as for macOS, and a snapshot restores only onto an
+image of the same Windows build and lineage:
+
+```go
+win, err := client.WindowsInstances.New(ctx, limrun.WindowsInstanceNewParams{
+	Wait: limrun.Bool(true),
+	Spec: limrun.WindowsInstanceNewParamsSpec{
+		Role: limrun.WindowsInstanceNewParamsSpecRole{Permissions: []string{
+			"asset:name/my-pc*:read",
+			"asset:name/my-pc:create",
+			"asset:name/my-pc:upload",
+			"asset:name/my-pc:update",
+		}},
+	},
+})
+if err != nil {
+	panic(err)
+}
+guest, err := client.WindowsInstances.CreateClient(*win)
+if err != nil {
+	panic(err)
+}
+progress, err := guest.RestoreSnapshot(ctx, windows.RestoreSnapshotOptions{
+	Key:          "my-pc",
+	ExcludePaths: []string{`~\**\node_modules`, `C:\work\build`},
+})
+```
+
+`EncryptionKey` works as on macOS. An image that keeps no snapshots, or an instance
+that is gone, answers `windows.ErrSnapshotsUnavailable`.
+
+### Add headers to a macOS guest's requests
+
+A macOS instance can add headers to its own requests to the domains you name,
+next to `Limrun-Instance-Id`, with no tunnel. Give them in `Spec.Egress.Headers`:
+the API takes no such field, so `New` leaves it out of the request, waits for
+the instance to be ready even when `Wait` is false, sends the set to the
+instance, and returns only once it is applied. Header values stay in the
+instance's memory; a secret is read with the instance's role:
+
+```go
+mac, err := client.MacosInstances.New(ctx, limrun.MacosInstanceNewParams{
+	Spec: limrun.MacosInstanceNewParamsSpec{
+		Role: limrun.MacosInstanceNewParamsSpecRole{Permissions: []string{"secret:name/api-key:read"}},
+		Egress: &limrun.MacosEgress{Headers: &limrun.MacosEgressHeaders{
+			Domains:    []string{"api.example.com", "*.example.net"},
+			Values:     map[string]string{"X-Run-Id": "run-4812"},
+			FromSecret: map[string]string{"Authorization": "name/api-key"},
+		}},
+	},
+})
+```
+
+A 502, another 5xx or a network error is retried. If the instance refuses the
+set, cannot read a secret, or the retries run out, `New` deletes the instance,
+unless `ReuseIfExists` is set, and returns a `*limrun.MacosEgressHeadersError`.
+The instance is labeled `egress-headers=<digest>` of the domains, header names
+and secrets, so `ReuseIfExists` returns only an instance with the same egress
+settings.
+
+To change the set on a running instance, send the whole set again. Each call
+replaces it:
+
+```go
+guest, err := client.MacosInstances.CreateClient(*mac)
+if err != nil {
+	panic(err)
+}
+_, err = guest.SetEgressHeaders(ctx, macos.EgressHeaders{
+	Domains:    []string{"api.example.com"},
+	Values:     map[string]string{"X-Run-Id": "run-4813"},
+	FromSecret: map[string]string{"Authorization": "name/api-key"},
+})
+```
+
+### Send an instance's traffic through your own proxy
+
+Save a forward proxy of yours once, such as a residential proxy provider's endpoint, and name
+it when you create an instance. The proxy's username and password are named as secrets;
+neither enters an instance.
+
+```go
+proxy, err := client.Proxies.New(ctx, organizationID, limrun.ProxyNewParams{
+	Name:           "residential",
+	URL:            "https://gate.example.com:7000",
+	UsernameSecret: "name/provider/username",
+	PasswordSecret: "name/provider/password",
+	Domains:        []string{"example.com", "*.example.org"},
+})
+if err != nil {
+	panic(err)
+}
+
+instance, err := client.MacosInstances.New(ctx, limrun.MacosInstanceNewParams{
+	Wait: limrun.Bool(true),
+	Spec: limrun.MacosInstanceNewParamsSpec{Proxy: limrun.String(proxy.Name)},
+})
+if err != nil {
+	panic(err)
+}
+fmt.Println(instance.Spec.Proxy.Domains)
+```
+
+The instance sends those domains through the proxy and everything else as usual. Android
+and iOS instances take such a proxy the same way. `{instance}` in a stored `Username` becomes
+a stable key per instance, for a provider that gives each session its own address.
+
+With `Domains: []string{limrun.ProxyAllTraffic}`, a macOS instance sends all its traffic
+through the proxy; Android and iOS instances cannot use such a proxy. What that covers:
+
+- Every TCP connection the Mac opens to a public address goes through the proxy.
+- UDP other than DNS is dropped, so browsers fall back from QUIC to TCP.
+- DNS lookups still leave from Limrun, not through the proxy.
+- The Mac has no IPv6.
+- If the proxy fails, connections fail. Nothing leaves directly.
 
 ### Request fields
 

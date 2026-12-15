@@ -93,17 +93,14 @@ func (c *DaemonClient) Sync(ctx context.Context, local string, opts *SyncOptions
 		watch = *opts.Watch
 	}
 	nested := true
-	additional := opts.Ignore
+	var builtinExcludes func(string) bool
 	if c.platform == "gradle" {
-		additional = func(p string) bool {
+		builtinExcludes = func(p string) bool {
 			trimmed := strings.TrimSuffix(p, "/")
-			if filepath.Base(trimmed) == "local.properties" || trimmed == ".gradle" || trimmed == ".kotlin" || trimmed == "build" {
-				return true
-			}
-			return opts.Ignore != nil && opts.Ignore(p)
+			return filepath.Base(trimmed) == "local.properties" || trimmed == ".gradle" || trimmed == ".kotlin" || trimmed == "build"
 		}
 	}
-	ignore, err := syncfolder.CreateIgnore(local, syncfolder.IgnoreOptions{BasisCacheDir: cache, XcodeDefaults: c.platform == "xcode", NestedGitignore: &nested, Additional: additional, Include: opts.Include, Log: c.options.Log})
+	ignore, err := syncfolder.CreateIgnore(local, syncfolder.IgnoreOptions{BasisCacheDir: cache, XcodeDefaults: c.platform == "xcode", NestedGitignore: &nested, Additional: opts.Ignore, BuiltinExcludes: builtinExcludes, Include: opts.Include, Log: c.options.Log})
 	if err != nil {
 		return nil, err
 	}
@@ -120,6 +117,7 @@ func (c *DaemonClient) PullFile(ctx context.Context, remote, local string) error
 	if err != nil {
 		return err
 	}
+	// #nosec G301 -- creates the caller's chosen download folder with normal permissions.
 	if err = os.MkdirAll(filepath.Dir(destination), 0755); err != nil {
 		return err
 	}
@@ -160,6 +158,42 @@ func (c *DaemonClient) Run(ctx context.Context, commandLine string, opts *RunOpt
 	}
 	return Exec(ctx, RunExecRequest{Command: "run", CommandLine: commandLine, Cwd: &cwd, Env: opts.Env, TimeoutSeconds: opts.TimeoutSeconds}, c.options), nil
 }
+
+// EnvUpdate changes the variables every later command on an instance gets.
+// Unset and Clear apply before Set.
+type EnvUpdate struct {
+	// Set holds KEY=VALUE entries to add or replace.
+	Set []string `json:"set,omitempty"`
+	// Unset holds names to remove.
+	Unset []string `json:"unset,omitempty"`
+	// Clear removes every stored variable before Set applies.
+	Clear bool `json:"clear,omitempty"`
+}
+
+type envStatus struct {
+	Names []string `json:"names"`
+}
+
+// SetEnv changes the variables every later command gets and returns the stored
+// names. A command's own Env entry for the same name wins. The instance keeps
+// the values in memory until it ends.
+func (c *DaemonClient) SetEnv(ctx context.Context, update EnvUpdate) ([]string, error) {
+	var out envStatus
+	if err := c.http.JSON(ctx, http.MethodPost, "env", update, &out); err != nil {
+		return nil, err
+	}
+	return out.Names, nil
+}
+
+// GetEnv returns the stored names. Values never leave the instance.
+func (c *DaemonClient) GetEnv(ctx context.Context) ([]string, error) {
+	var out envStatus
+	if err := c.http.JSON(ctx, http.MethodGet, "env", nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Names, nil
+}
+
 func (c *DaemonClient) ObserveBuildLogs(ctx context.Context, id string, opts ExecLogOptions) (*ExecLogResult, error) {
 	return ObserveExecLogs(ctx, id, c.options, opts)
 }

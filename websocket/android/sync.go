@@ -2,7 +2,7 @@ package android
 
 import (
 	"context"
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- hashes the APK path into a cache name, not for security.
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -37,7 +37,7 @@ func (c *Client) SyncApp(ctx context.Context, apkPath string, options ...SyncApp
 	if !stat.Mode().IsRegular() {
 		return nil, fmt.Errorf("APK path must be a regular file: %s", absolute)
 	}
-	f, err := os.Open(absolute)
+	f, err := os.Open(absolute) // #nosec G304 -- reads the local APK the caller asked to sync.
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +47,7 @@ func (c *Client) SyncApp(ctx context.Context, apkPath string, options ...SyncApp
 	if err != nil || magic[0] != 'P' || magic[1] != 'K' {
 		return nil, fmt.Errorf("file is not a valid APK (ZIP) archive: %s", absolute)
 	}
-	hash := sha1.Sum([]byte(absolute))
+	hash := sha1.Sum([]byte(absolute)) // #nosec G401 -- short hash of the APK path names its cache, not for security.
 	key := "limsync-cache-android-" + filepath.Base(absolute) + "-" + hex.EncodeToString(hash[:4])
 	basis := opts.BasisCacheDir
 	if basis == "" {

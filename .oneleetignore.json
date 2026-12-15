@@ -1,0 +1,11 @@
+{
+  "$schema": "https://docs.oneleet.com/code-security/oneleetignore.schema.json",
+  "version": 1,
+  "ignores": [
+    {
+      "ruleIds": ["npm.no-ignore-scripts", "G204", "G304", "G306"],
+      "pathPatterns": ["**/examples/**"],
+      "reason": "Example apps are not part of the shipped SDK. Naming the rules that fire there keeps secret detection on for examples."
+    }
+  ]
+}

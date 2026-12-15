@@ -50,7 +50,7 @@ func (c *Client) PushFile(ctx context.Context, path, destination string, target 
 	if err != nil {
 		return "", err
 	}
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- reads the local file the caller asked to push.
 	if err != nil {
 		return "", err
 	}

@@ -132,7 +132,7 @@ func (c Client) Download(ctx context.Context, url, path string) error {
 		return err
 	}
 	defer res.Body.Close()
-	f, err := os.Create(path)
+	f, err := os.Create(path) // #nosec G304 -- writes to the local path the caller asked to download into.
 	if err != nil {
 		return err
 	}
@@ -144,7 +144,7 @@ func (c Client) Download(ctx context.Context, url, path string) error {
 	return closeErr
 }
 func (c Client) Upload(ctx context.Context, url, path string) (string, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- reads the local file the caller asked to upload.
 	if err != nil {
 		return "", err
 	}
@@ -179,4 +179,25 @@ func (c Client) AddCACertificate(ctx context.Context, pem string) (*TrustedCACer
 	var result TrustedCACertificate
 	err = json.NewDecoder(res.Body).Decode(&result)
 	return &result, err
+}
+
+// WithReason replaces an HTTPError's body with the reason in it: limulator and
+// limacvm answer JSON with message, or reason for their framework's own errors.
+func WithReason(err error) error {
+	var he *HTTPError
+	if !errors.As(err, &he) {
+		return err
+	}
+	var body struct {
+		Message string `json:"message"`
+		Reason  string `json:"reason"`
+	}
+	if json.Unmarshal([]byte(he.Body), &body) == nil {
+		if body.Message != "" {
+			he.Body = body.Message
+		} else if body.Reason != "" {
+			he.Body = body.Reason
+		}
+	}
+	return err
 }
