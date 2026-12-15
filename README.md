@@ -301,23 +301,23 @@ _, err = guest.SetEgressHeaders(ctx, macos.EgressHeaders{
 
 ### Run a Chrome browser on Linux
 
-A Linux Chrome instance is one Chrome browser on Linux. Create one and wait
+A Chrome instance is one Chrome browser on Linux. Create one and wait
 until it is ready, read it again by ID, and delete it when you are done:
 
 ```go
-chrome, err := client.LinuxChromeInstances.New(ctx, limrun.LinuxChromeInstanceNewParams{
+chrome, err := client.ChromeInstances.New(ctx, limrun.ChromeInstanceNewParams{
 	Wait: limrun.Bool(true),
-	Spec: limrun.LinuxChromeInstanceNewParamsSpec{InactivityTimeout: limrun.String("10m")},
+	Spec: limrun.ChromeInstanceNewParamsSpec{InactivityTimeout: limrun.String("10m")},
 })
 if err != nil {
 	panic(err)
 }
-chrome, err = client.LinuxChromeInstances.Get(ctx, chrome.Metadata.ID)
+chrome, err = client.ChromeInstances.Get(ctx, chrome.Metadata.ID)
 if err != nil {
 	panic(err)
 }
 fmt.Println(chrome.Status.State, chrome.Status.APIURL)
-err = client.LinuxChromeInstances.Delete(ctx, chrome.Metadata.ID)
+err = client.ChromeInstances.Delete(ctx, chrome.Metadata.ID)
 ```
 
 Scripts drive the browser through the DevTools protocol: connect a WebSocket to
