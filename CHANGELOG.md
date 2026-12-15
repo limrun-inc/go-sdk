@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.30.0](https://github.com/limrun-inc/go-sdk/compare/v0.29.0...v0.30.0) (2026-12-15)
+
+
+### Features
+
+* **chrome:** Chrome instances ([#124](https://github.com/limrun-inc/go-sdk/issues/124)) ([5a9cbd5](https://github.com/limrun-inc/go-sdk/commit/5a9cbd55054fc6f039b27f30eb092dec0b2a1e4b))
+
 ## [0.29.0](https://github.com/limrun-inc/go-sdk/compare/v0.28.0...v0.29.0) (2026-12-15)
 
 
