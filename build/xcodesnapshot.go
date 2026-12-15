@@ -11,6 +11,8 @@ import (
 
 // XcodeSnapshotRestoreStatus is how far an Xcode sandbox's restore got, in the words
 // XcodeInstances.GetCache uses. "disabled" and "skipped" are not failures: the sandbox builds cold.
+// RestoreSnapshot reports "disabled" when nothing matched the snapshot keys at creation, where
+// GetCache reports "skipped" and the reason.
 type XcodeSnapshotRestoreStatus struct {
 	// Any of "disabled", "pending", "placing", "downloading", "materializing", "restored",
 	// "skipped", "failed".

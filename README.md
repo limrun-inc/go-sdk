@@ -245,8 +245,9 @@ snapshot, err := xcode.RestoreSnapshot(ctx, build.XcodeSnapshotRestoreOptions{
 ```
 
 The sandbox restores again with the key and encrypts the snapshot it saves.
-`snapshot.Restore.Phase` ends as `restored`, `skipped` when nothing is saved
-under the key yet, or `failed`. A restore that fails with reason `key_missing`
+`snapshot.Restore.Phase` ends as `restored`, `disabled` when nothing matched the
+snapshot keys at creation, or `failed`; `client.XcodeInstances.GetCache` says
+why nothing matched. A restore that fails with reason `key_missing`
 or `key_mismatch` may be retried with another key until the sandbox is used;
 until one opens the snapshot, the sandbox does not save. A restarted sandbox
 forgets the key and saves nothing until it gets the key again. An image that
