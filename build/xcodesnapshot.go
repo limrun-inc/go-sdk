@@ -182,7 +182,7 @@ func (c *XcodeClient) RestoreSnapshot(ctx context.Context, opts XcodeSnapshotRes
 			}
 		}
 		switch current.Restore.Phase {
-		case "disabled", "restored", "skipped", "failed":
+		case "disabled", "unsupported", "restored", "skipped", "failed":
 			return true
 		}
 		return false
