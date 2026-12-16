@@ -10,6 +10,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -88,6 +90,9 @@ func guest(t *testing.T) (srv *httptest.Server, requests func() []recorded, sign
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"exitCode":1,"stdout":"Microsoft Windows\r\n","stderr":"oops"}` + "\n"))
+		case "/files":
+			w.Header().Set("Content-Type", "video/mp4")
+			_, _ = w.Write([]byte("mp4"))
 		case "/trusted-cas":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"sha256":"abc"}` + "\n"))
@@ -135,6 +140,8 @@ func reply(msg map[string]any) map[string]any {
 		if msg["bundleId"] == "busy" {
 			result["error"], result["code"] = "the guest agent is busy", "unavailable"
 		}
+	case "startVideoRecordingSession", "stopVideoRecordingSession":
+		result["recordingId"] = "rec-1"
 	case "appInstallation":
 		result["url"], result["assetName"] = msg["url"], msg["assetName"]
 		if msg["assetName"] == "denied" {
@@ -481,5 +488,37 @@ func TestSSHThroughAPortForward(t *testing.T) {
 	}
 	if _, err := c.StartPortForward(ctx, 0, 0, nil); err == nil {
 		t.Error("remote port 0 must fail")
+	}
+}
+
+func TestRecordingStopsIntoALocalFile(t *testing.T) {
+	ctx := context.Background()
+	srv, requests, signals := guest(t)
+	c := connect(t, srv.URL)
+	quality := 8
+	id, err := c.StartRecording(ctx, &windows.RecordingOptions{Quality: &quality})
+	if err != nil || id != "rec-1" {
+		t.Fatalf("StartRecording = %q, %v", id, err)
+	}
+	local := filepath.Join(t.TempDir(), "run.mp4")
+	got, err := c.StopRecording(ctx, "", &windows.SaveRecordingTo{LocalPath: local, PresignedURL: "https://bucket.example/put"})
+	if err != nil || got != srv.URL+"/files?name=recording_rec-1.mp4" {
+		t.Fatalf("StopRecording = %q, %v", got, err)
+	}
+	if b, err := os.ReadFile(local); err != nil || string(b) != "mp4" {
+		t.Errorf("the local file holds %q, %v", b, err)
+	}
+	if _, err := c.StopRecording(ctx, "Not Valid", nil); err == nil {
+		t.Error("StopRecording took an ID the instance refuses")
+	}
+	want := []string{
+		`{"quality":8,"type":"startVideoRecordingSession"}`,
+		`{"type":"stopVideoRecordingSession","upload":{"presignedUrl":"https://bucket.example/put"}}`,
+	}
+	if got := signals(); !reflect.DeepEqual(got, want) {
+		t.Errorf("signals =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if reqs := requests(); len(reqs) != 1 || reqs[0].Path != "/files?name=recording_rec-1.mp4" || reqs[0].Auth != "Bearer control" {
+		t.Errorf("requests = %+v", reqs)
 	}
 }
