@@ -365,11 +365,9 @@ type IosInstanceNewParamsSpec struct {
 	// serves this instance. Creation fails while no connector (`lim tunnel run`)
 	// holds it, and the instance becomes ready only after the tunnel attaches.
 	Tunnel param.Opt[string] `json:"tunnel,omitzero"`
-	// Names one of the organization's proxies, created in the console (Network) or
-	// with `client.Proxies.New`. The instance sends the proxy's domains through it
-	// for its whole life; domains added later apply to new instances only. A proxy that
-	// takes all traffic is refused: only a macOS instance can use one.
-	// An instance takes a tunnel or a proxy, not both.
+	// Names one of the organization's proxies. Not available on iOS yet: the API
+	// refuses an iOS create that names a proxy of your own. Use ResidentialProxy for
+	// the residential proxy that Limrun runs.
 	Proxy param.Opt[string] `json:"proxy,omitzero"`
 	// ResidentialProxy points the simulator's system HTTP and HTTPS proxy at a
 	// residential proxy that Limrun runs, before the instance turns ready and for
