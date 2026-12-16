@@ -216,3 +216,42 @@ func TestAMacAsksForTheResidentialProxyAsAProxyValue(t *testing.T) {
 		t.Errorf("a refused create reached the API: %v", bodies)
 	}
 }
+
+// An iOS simulator asks for the residential proxy the way a Mac does: as a
+// proxy value an older API refuses, never as a field it would ignore.
+func TestAnIOSSimulatorAsksForTheResidentialProxyAsAProxyValue(t *testing.T) {
+	var bodies []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, strings.TrimSpace(string(body)))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"metadata":{"id":"ios_1","createdAt":"2026-12-01T10:00:00Z","organizationId":"org_1"},`+
+			`"spec":{"inactivityTimeout":"3m","region":"eu","residentialProxy":true},"status":{"state":"ready","token":"t"}}`)
+	}))
+	t.Cleanup(server.Close)
+	client := limrun.NewClient(option.WithAPIKey("org-key"), option.WithBaseURL(server.URL))
+	ctx := context.Background()
+
+	simulator, err := client.IosInstances.New(ctx, limrun.IosInstanceNewParams{Spec: limrun.IosInstanceNewParamsSpec{ResidentialProxy: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bodies) != 1 || bodies[0] != `{"spec":{"proxy":"limrun/residential"}}` {
+		t.Errorf("create sent %v", bodies)
+	}
+	if !simulator.Spec.ResidentialProxy || simulator.Spec.Proxy.Name != "" {
+		t.Errorf("the simulator reports %s", simulator.Spec.RawJSON())
+	}
+
+	for name, spec := range map[string]limrun.IosInstanceNewParamsSpec{
+		"a proxy of your own": {ResidentialProxy: true, Proxy: limrun.String("mine")},
+		"a tunnel":            {ResidentialProxy: true, Tunnel: limrun.String("office")},
+	} {
+		if _, err := client.IosInstances.New(ctx, limrun.IosInstanceNewParams{Spec: spec}); err == nil || !strings.Contains(err.Error(), "cannot be combined") {
+			t.Errorf("with %s: %v, want a refusal before any request", name, err)
+		}
+	}
+	if len(bodies) != 1 {
+		t.Errorf("a refused create reached the API: %v", bodies)
+	}
+}
