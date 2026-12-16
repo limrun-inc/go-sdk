@@ -412,6 +412,23 @@ through the proxy; Android and iOS instances cannot use such a proxy. What that 
 - The Mac has no IPv6.
 - If the proxy fails, connections fail. Nothing leaves directly.
 
+
+### Send a Mac's traffic through a residential proxy that Limrun runs
+
+Without a provider of your own, a macOS instance can use Limrun's, for organizations it is
+enabled for:
+
+```go
+mac, err := client.MacosInstances.New(ctx, limrun.MacosInstanceNewParams{
+	Spec: limrun.MacosInstanceNewParamsSpec{ResidentialProxy: true},
+})
+```
+
+Every TCP connection the Mac opens to a public IPv4 address goes through a residential proxy.
+UDP other than DNS is dropped, DNS lookups still leave from Limrun, and the Mac has no IPv6. If
+the proxy cannot carry a connection, it fails: nothing falls back to a direct connection. It
+cannot be combined with `Proxy` or `Tunnel`, and the instance reports `Spec.ResidentialProxy`.
+
 ### Request fields
 
 The limrun library uses the [`omitzero`](https://tip.golang.org/doc/go1.24#encodingjsonpkgencodingjson)
