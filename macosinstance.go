@@ -38,8 +38,20 @@ func NewMacosInstanceService(opts ...option.RequestOption) (r MacosInstanceServi
 	return
 }
 
+// residentialProxy is what a create names in spec.proxy to ask for the
+// residential proxy Limrun runs.
+const residentialProxy = "limrun/residential"
+
 // Create a macOS instance
 func (r *MacosInstanceService) New(ctx context.Context, params MacosInstanceNewParams, opts ...option.RequestOption) (res *MacosInstance, err error) {
+	if params.Spec.ResidentialProxy {
+		if params.Spec.Proxy.Valid() || params.Spec.Tunnel.Valid() {
+			return nil, errors.New("Spec.ResidentialProxy cannot be combined with Spec.Proxy or Spec.Tunnel")
+		}
+		// An API that predates the residential proxy would ignore a new field and start a
+		// Mac that connects directly. It refuses this value, which is no valid proxy name.
+		params.Spec.Proxy = param.NewOpt(residentialProxy)
+	}
 	if params.Spec.Egress != nil && params.Spec.Egress.Headers != nil {
 		return r.newWithEgressHeaders(ctx, params, opts...)
 	}
@@ -178,6 +190,9 @@ type MacosInstanceSpec struct {
 	// The proxy the instance named at create, as recorded then. The instance sends
 	// these domains through this proxy for its whole life.
 	Proxy MacosInstanceSpecProxy `json:"proxy"`
+	// The instance sends its traffic through the residential proxy Limrun runs. It
+	// then reports no Proxy: that proxy is not one of the organization's.
+	ResidentialProxy bool `json:"residentialProxy"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
 		Role respjson.Field
@@ -187,6 +202,7 @@ type MacosInstanceSpec struct {
 		HardTimeout       respjson.Field
 		Tunnel            respjson.Field
 		Proxy             respjson.Field
+		ResidentialProxy  respjson.Field
 		ExtraFields       map[string]respjson.Field
 		raw               string
 	} `json:"-"`
@@ -378,6 +394,15 @@ type MacosInstanceNewParamsSpec struct {
 	// address.
 	// An instance takes a tunnel or a proxy, not both.
 	Proxy param.Opt[string] `json:"proxy,omitzero"`
+	// ResidentialProxy sends the Mac's traffic through a residential proxy that
+	// Limrun runs, so sites see a residential address instead of a datacenter one.
+	// Every TCP connection the Mac opens to a public IPv4 address goes through it
+	// for the instance's whole life. DNS lookups still leave from Limrun, other UDP
+	// is dropped and the Mac has no IPv6. If the proxy cannot carry a connection it
+	// fails, and never falls back to a direct one. Limrun enables this per
+	// organization; elsewhere the create is refused. It cannot be combined with
+	// Proxy or Tunnel. New sends it as the proxy value an older API refuses.
+	ResidentialProxy bool `json:"-"`
 	// HTTP headers the instance adds, next to `Limrun-Instance-Id`, to every
 	// inspected request it sends through a tunnel, so a service behind one shared
 	// tunnel can tell instances apart. The network capture shows them, so do not put
