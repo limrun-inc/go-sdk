@@ -219,6 +219,42 @@ HTTP 409, and an image that predates snapshot requests answers
 `openssl rand -base64 32`, given on every restore of that snapshot. Limrun
 stores no copy, so a lost key makes the snapshot unreadable.
 
+### Encrypt an Xcode sandbox's disk snapshot
+
+An Xcode sandbox restores and saves the snapshot keys in `Spec.Snapshot`. To
+encrypt that snapshot, give the key to the sandbox right after creating it,
+before any sync, build or Xcode selection:
+
+```go
+sandbox, err := client.XcodeInstances.New(ctx, limrun.XcodeInstanceNewParams{
+	Wait: limrun.Bool(true),
+	Spec: limrun.XcodeInstanceNewParamsSpec{
+		Snapshot: &limrun.XcodeSnapshotConfig{Key: limrun.String("my-app")},
+	},
+})
+if err != nil {
+	panic(err)
+}
+xcode, err := client.XcodeInstances.CreateClient(*sandbox)
+if err != nil {
+	panic(err)
+}
+snapshot, err := xcode.RestoreSnapshot(ctx, build.XcodeSnapshotRestoreOptions{
+	EncryptionKey: os.Getenv("SNAPSHOT_ENCRYPTION_KEY"),
+})
+```
+
+The sandbox restores again with the key and encrypts the snapshot it saves.
+`snapshot.Restore.Phase` ends as `restored`, `disabled` when nothing matched the
+snapshot keys at creation, or `failed`; `client.XcodeInstances.GetCache` says
+why nothing matched. A restore that fails with reason `key_missing`
+or `key_mismatch` may be retried with another key until the sandbox is used;
+until one opens the snapshot, the sandbox does not save. A restarted sandbox
+forgets the key and saves nothing until it gets the key again. An image that
+predates encrypted Xcode snapshots answers
+`build.ErrXcodeSnapshotRequestUnavailable`; delete that sandbox, or it saves the
+snapshot unencrypted. `EncryptionKey` works as for simulators.
+
 ### Keep a macOS guest's changes between instances
 
 A disk snapshot keeps the files a macOS guest changed. It is an asset of kind
