@@ -16,6 +16,7 @@ import (
 	"github.com/limrun-inc/go-sdk/packages/pagination"
 	"github.com/limrun-inc/go-sdk/packages/param"
 	"github.com/limrun-inc/go-sdk/packages/respjson"
+	"github.com/limrun-inc/go-sdk/session"
 )
 
 // WindowsInstanceService contains methods and other services that help with
@@ -495,4 +496,12 @@ type WindowsInstanceUpdateParamsSpecRole struct {
 func (r WindowsInstanceUpdateParamsSpecRole) MarshalJSON() ([]byte, error) {
 	type shadow WindowsInstanceUpdateParamsSpecRole
 	return param.MarshalObject(r, (*shadow)(&r))
+}
+
+// ListRecordings lists the instance's persisted screen recordings, also after
+// it ends, until each expires.
+func (r *WindowsInstanceService) ListRecordings(ctx context.Context, id string, opts ...option.RequestOption) (res []session.Artifact, err error) {
+	opts = append(opts, option.WithQuery("kind", string(session.Recording)))
+	err = requestconfig.ExecuteNewRequest(ctx, http.MethodGet, "v1/windows_instances/"+url.PathEscape(id)+"/session_artifacts", nil, &res, slices.Concat(r.Options, opts)...)
+	return
 }
