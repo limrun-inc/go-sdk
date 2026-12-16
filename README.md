@@ -436,11 +436,13 @@ fmt.Println(instance.Spec.Proxy.Domains)
 ```
 
 The instance sends those domains through the proxy and everything else as usual. Android
-and iOS instances take such a proxy the same way. `{instance}` in a stored `Username` becomes
+instances take such a proxy the same way. An iOS instance cannot use a proxy of your own yet:
+the API refuses the create. It can use the residential proxy that Limrun runs, below.
+`{instance}` in a stored `Username` becomes
 a stable key per instance, for a provider that gives each session its own address.
 
 With `Domains: []string{limrun.ProxyAllTraffic}`, a macOS instance sends all its traffic
-through the proxy; Android and iOS instances cannot use such a proxy. What that covers:
+through the proxy; an Android instance cannot use such a proxy. What that covers:
 
 - Every TCP connection the Mac opens to a public address goes through the proxy.
 - UDP other than DNS is dropped, so browsers fall back from QUIC to TCP.
@@ -449,10 +451,10 @@ through the proxy; Android and iOS instances cannot use such a proxy. What that 
 - If the proxy fails, connections fail. Nothing leaves directly.
 
 
-### Send a Mac's traffic through a residential proxy that Limrun runs
+### Send a Mac's or an iOS simulator's traffic through a residential proxy that Limrun runs
 
-Without a provider of your own, a macOS instance can use Limrun's, for organizations it is
-enabled for:
+Without a provider of your own, a macOS instance or an iOS simulator can use Limrun's, for
+organizations it is enabled for. A Mac sends all its traffic through it:
 
 ```go
 mac, err := client.MacosInstances.New(ctx, limrun.MacosInstanceNewParams{
