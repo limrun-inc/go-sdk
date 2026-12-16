@@ -20,6 +20,7 @@ import (
 	"github.com/gorilla/websocket"
 	limrun "github.com/limrun-inc/go-sdk"
 	"github.com/limrun-inc/go-sdk/build"
+	"github.com/limrun-inc/go-sdk/option"
 	"github.com/limrun-inc/go-sdk/windows"
 )
 
@@ -508,12 +509,16 @@ func TestRecordingStopsIntoALocalFile(t *testing.T) {
 	if b, err := os.ReadFile(local); err != nil || string(b) != "mp4" {
 		t.Errorf("the local file holds %q, %v", b, err)
 	}
+	if _, err := c.StartRecording(ctx, &windows.RecordingOptions{RecordingID: "kept", Persist: &windows.PersistOption{TTLSeconds: ptrInt64(600)}}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := c.StopRecording(ctx, "Not Valid", nil); err == nil {
 		t.Error("StopRecording took an ID the instance refuses")
 	}
 	want := []string{
 		`{"quality":8,"type":"startVideoRecordingSession"}`,
 		`{"type":"stopVideoRecordingSession","upload":{"presignedUrl":"https://bucket.example/put"}}`,
+		`{"persist":true,"recordingId":"kept","ttlSeconds":600,"type":"startVideoRecordingSession"}`,
 	}
 	if got := signals(); !reflect.DeepEqual(got, want) {
 		t.Errorf("signals =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -522,3 +527,22 @@ func TestRecordingStopsIntoALocalFile(t *testing.T) {
 		t.Errorf("requests = %+v", reqs)
 	}
 }
+
+func TestListRecordingsReadsTheInstancesSessionArtifacts(t *testing.T) {
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.RequestURI())
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(srv.Close)
+	client := limrun.NewClient(option.WithBaseURL(srv.URL), option.WithAPIKey("key"))
+	if _, err := client.WindowsInstances.ListRecordings(context.Background(), "windows_eu_01h"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"/v1/windows_instances/windows_eu_01h/session_artifacts?kind=recording"}; !reflect.DeepEqual(paths, want) {
+		t.Errorf("paths = %v, want %v", paths, want)
+	}
+}
+
+func ptrInt64(v int64) *int64 { return &v }

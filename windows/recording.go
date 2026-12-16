@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/limrun-inc/go-sdk/internal/direct"
+	"github.com/limrun-inc/go-sdk/session"
 )
 
 // recordingStopTimeout outlasts the instance finishing the file and any
@@ -16,12 +17,18 @@ const recordingStopTimeout = 180 * time.Second
 
 var recordingIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
+// PersistOption keeps a recording after the instance ends.
+type PersistOption = session.PersistOption
+
 // RecordingOptions configures StartRecording.
 type RecordingOptions struct {
 	// RecordingID matches [a-z0-9][a-z0-9_-]{0,63}. Generated when empty; never reused.
 	RecordingID string
 	// Quality is the encoder quality from 5 to 10; the server default is 5.
 	Quality *int
+	// Persist uploads the recording when it stops, or when the instance is
+	// deleted while it runs; list it with WindowsInstances.ListRecordings.
+	Persist *PersistOption
 }
 
 // SaveRecordingTo says where StopRecording puts the finished MP4, besides the
@@ -46,6 +53,13 @@ func (c *Client) StartRecording(ctx context.Context, opts *RecordingOptions) (st
 		}
 		if opts.Quality != nil {
 			body["quality"] = *opts.Quality
+		}
+		fields, err := opts.Persist.Fields()
+		if err != nil {
+			return "", err
+		}
+		for k, v := range fields {
+			body[k] = v
 		}
 	}
 	var out struct {
