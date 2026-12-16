@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.0](https://github.com/limrun-inc/go-sdk/compare/v0.32.0...v0.33.0) (2026-12-16)
+
+
+### Features
+
+* **windows:** keep screen recordings after the instance ends ([#136](https://github.com/limrun-inc/go-sdk/issues/136)) ([17d18f5](https://github.com/limrun-inc/go-sdk/commit/17d18f5511408adbdae1dfd8dfb3ec571e505ec0))
+
 ## [0.32.0](https://github.com/limrun-inc/go-sdk/compare/v0.31.0...v0.32.0) (2026-12-16)
 
 
