@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.32.0](https://github.com/limrun-inc/go-sdk/compare/v0.31.0...v0.32.0) (2026-12-16)
+
+
+### Features
+
+* send a Mac's traffic through a residential proxy that Limrun runs ([#134](https://github.com/limrun-inc/go-sdk/issues/134)) ([db73baf](https://github.com/limrun-inc/go-sdk/commit/db73bafbbefb6eab8500347583c79fea12330974))
+* **xcode:** encrypt Xcode snapshots with a key the caller holds ([#129](https://github.com/limrun-inc/go-sdk/issues/129)) ([0ffc8e8](https://github.com/limrun-inc/go-sdk/commit/0ffc8e857343c8b7d1ea85cc40dbe0143d98918b))
+
 ## [0.31.0](https://github.com/limrun-inc/go-sdk/compare/v0.30.0...v0.31.0) (2026-12-16)
 
 
