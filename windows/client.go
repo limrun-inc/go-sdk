@@ -394,13 +394,17 @@ func (c *Client) TerminateApp(ctx context.Context, app string) error {
 	return c.call(ctx, "terminateApp", map[string]string{"bundleId": app}, nil, 0)
 }
 
-// InstallApp installs the app at url: an .msi or .exe installer, or a zip or
-// tar.gz of the app's folder, told apart by the download's first bytes. An
-// installer runs as the guest's user, with that user's administrator rights:
-// an .msi silently, an .exe as is, so it must install without asking
-// anything. An archive unpacks into the user's %LOCALAPPDATA%\Programs,
-// replacing an earlier copy, and its app joins the Start menu. Asking again
-// for the same app while it installs joins that install.
+// InstallApp installs the app at url: an .msi or .exe installer, a portable
+// .exe, or a zip or tar.gz of the app's folder, told apart by the download's
+// first bytes. An installer runs as the guest's user, with that user's
+// administrator rights: an .msi, or an NSIS, Inno Setup, WiX Burn or Squirrel
+// .exe, silently; an InstallShield, Advanced Installer or 7-Zip .exe, or one
+// named like setup or install, as is, so it must install without asking
+// anything. Any other .exe is a portable app. An archive unpacks, and a
+// portable .exe is copied, into the user's %LOCALAPPDATA%\Programs, replacing
+// an earlier copy, and its app joins the Start menu. An electron-builder
+// portable .exe runs as an installer, so pass its folder or a zip instead.
+// Asking again for the same app while it installs joins that install.
 func (c *Client) InstallApp(ctx context.Context, url string, opts *InstallAppOptions) (*InstallAppResult, error) {
 	if url == "" {
 		return nil, errors.New("url must not be empty")
