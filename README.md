@@ -465,6 +465,20 @@ UDP other than DNS is dropped, DNS lookups still leave from Limrun, and the Mac 
 the proxy cannot carry a connection, it fails: nothing falls back to a direct connection. It
 cannot be combined with `Proxy` or `Tunnel`, and the instance reports `Spec.ResidentialProxy`.
 
+An iOS simulator takes the same field:
+
+```go
+simulator, err := client.IosInstances.New(ctx, limrun.IosInstanceNewParams{
+	Spec: limrun.IosInstanceNewParamsSpec{ResidentialProxy: true},
+})
+```
+
+The simulator's system HTTP and HTTPS proxy then points at the residential proxy before the
+instance turns ready. Safari and apps that follow the system proxy leave through it, and a
+request fails instead of connecting directly when the proxy cannot carry it. Traffic that
+ignores the system proxy, such as raw sockets, UDP and an app that sets its own proxy
+configuration, is not carried.
+
 ### Request fields
 
 The limrun library uses the [`omitzero`](https://tip.golang.org/doc/go1.24#encodingjsonpkgencodingjson)

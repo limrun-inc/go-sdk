@@ -41,6 +41,14 @@ func NewIosInstanceService(opts ...option.RequestOption) (r IosInstanceService) 
 
 // Create an iOS instance
 func (r *IosInstanceService) New(ctx context.Context, params IosInstanceNewParams, opts ...option.RequestOption) (res *IosInstance, err error) {
+	if params.Spec.ResidentialProxy {
+		if params.Spec.Proxy.Valid() || params.Spec.Tunnel.Valid() {
+			return nil, errors.New("Spec.ResidentialProxy cannot be combined with Spec.Proxy or Spec.Tunnel")
+		}
+		// An API that predates the residential proxy would ignore a new field and start a
+		// simulator that connects directly. It refuses this value, which is no valid proxy name.
+		params.Spec.Proxy = param.NewOpt(residentialProxy)
+	}
 	opts = slices.Concat(r.Options, opts)
 	path := "v1/ios_instances"
 	err = requestconfig.ExecuteNewRequest(ctx, http.MethodPost, path, params, &res, opts...)
@@ -155,6 +163,9 @@ type IosInstanceSpec struct {
 	// The proxy the instance named at create, as recorded then. The instance sends
 	// these domains through this proxy for its whole life.
 	Proxy IosInstanceSpecProxy `json:"proxy"`
+	// The simulator's system proxy points at the residential proxy Limrun runs. It
+	// then reports no Proxy: that proxy is not one of the organization's.
+	ResidentialProxy bool `json:"residentialProxy"`
 
 	// After how many minutes of inactivity should the instance be terminated. The
 	// timer starts once the instance becomes ready. Example values 1m, 10m, 3h.
@@ -168,9 +179,10 @@ type IosInstanceSpec struct {
 	HardTimeout string `json:"hardTimeout" format:"duration"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
-		Role   respjson.Field
-		Tunnel respjson.Field
-		Proxy  respjson.Field
+		Role             respjson.Field
+		Tunnel           respjson.Field
+		Proxy            respjson.Field
+		ResidentialProxy respjson.Field
 
 		InactivityTimeout respjson.Field
 		Region            respjson.Field
@@ -359,6 +371,17 @@ type IosInstanceNewParamsSpec struct {
 	// takes all traffic is refused: only a macOS instance can use one.
 	// An instance takes a tunnel or a proxy, not both.
 	Proxy param.Opt[string] `json:"proxy,omitzero"`
+	// ResidentialProxy points the simulator's system HTTP and HTTPS proxy at a
+	// residential proxy that Limrun runs, before the instance turns ready and for
+	// its whole life, so sites see a residential address instead of a datacenter
+	// one. Safari and every app that follows the system proxy leave through it; a
+	// request fails if the proxy cannot carry it, and never falls back to a direct
+	// connection. Traffic that ignores the system proxy, such as raw sockets, UDP
+	// and an app that sets its own proxy configuration, leaves as usual. Limrun
+	// enables this per organization; elsewhere the create is refused. It cannot be
+	// combined with Proxy or Tunnel. New sends it as the proxy value an older API
+	// refuses.
+	ResidentialProxy bool `json:"-"`
 	// HTTP headers the instance adds, next to `Limrun-Instance-Id`, to every
 	// inspected request it sends through a tunnel, so a service behind one shared
 	// tunnel can tell instances apart. The network capture shows them, so do not put
