@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.31.0](https://github.com/limrun-inc/go-sdk/compare/v0.30.0...v0.31.0) (2026-12-16)
+
+
+### Features
+
+* **windows:** install apps from assets and app archives ([#131](https://github.com/limrun-inc/go-sdk/issues/131)) ([df4c5ae](https://github.com/limrun-inc/go-sdk/commit/df4c5ae43938a3da9570ffb8fd96a1751e557775))
+* **windows:** record a Windows instance's screen ([#132](https://github.com/limrun-inc/go-sdk/issues/132)) ([12038ec](https://github.com/limrun-inc/go-sdk/commit/12038ecd11b66e783639939df439cd7c5a792e12))
+
 ## [0.30.0](https://github.com/limrun-inc/go-sdk/compare/v0.29.0...v0.30.0) (2026-12-15)
 
 
