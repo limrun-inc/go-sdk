@@ -170,7 +170,7 @@ type LaunchAppResult struct {
 
 // InstallAppOptions configures InstallApp.
 type InstallAppOptions struct {
-	// MD5 is the installer's checksum, which the instance checks the download
+	// MD5 is the download's checksum, which the instance checks the download
 	// against.
 	MD5 string
 	// LaunchMode opens the installed app. Leave it empty to install the app
@@ -184,8 +184,10 @@ type InstallAppResult struct {
 	// changed the version of. It is empty when the installer added no app the
 	// guest's user can launch.
 	BundleID string `json:"bundleId"`
-	// URL is the supplied URL.
+	// URL is the supplied URL, when installed from one.
 	URL string `json:"url,omitempty"`
+	// AssetName is the supplied asset name, when installed from one.
+	AssetName string `json:"assetName,omitempty"`
 }
 
 // Shell is the interpreter Exec runs a command line in.
@@ -392,16 +394,32 @@ func (c *Client) TerminateApp(ctx context.Context, app string) error {
 	return c.call(ctx, "terminateApp", map[string]string{"bundleId": app}, nil, 0)
 }
 
-// InstallApp downloads the installer at url, whose path ends in .msi or .exe,
-// and runs it as the guest's user, with that user's administrator rights. An
-// .msi installs silently. An .exe runs as is, so it must install without
-// asking anything. Asking again for the same installer while it runs joins
-// that install.
+// InstallApp installs the app at url: an .msi or .exe installer, or a zip or
+// tar.gz of the app's folder, told apart by the download's first bytes. An
+// installer runs as the guest's user, with that user's administrator rights:
+// an .msi silently, an .exe as is, so it must install without asking
+// anything. An archive unpacks into the user's %LOCALAPPDATA%\Programs,
+// replacing an earlier copy, and its app joins the Start menu. Asking again
+// for the same app while it installs joins that install.
 func (c *Client) InstallApp(ctx context.Context, url string, opts *InstallAppOptions) (*InstallAppResult, error) {
 	if url == "" {
 		return nil, errors.New("url must not be empty")
 	}
-	params := map[string]any{"url": url}
+	return c.installApp(ctx, map[string]any{"url": url}, opts)
+}
+
+// InstallAppByName installs an app, as InstallApp does, by its exact asset
+// name, which the instance resolves with its role's asset read permission.
+func (c *Client) InstallAppByName(ctx context.Context, assetName string, opts *InstallAppOptions) (*InstallAppResult, error) {
+	if assetName == "" {
+		return nil, errors.New("assetName must not be empty")
+	}
+	return c.installApp(ctx, map[string]any{"assetName": assetName}, opts)
+}
+
+// installApp sends limulator's appInstallation, which the instance takes for
+// an installer or an app archive.
+func (c *Client) installApp(ctx context.Context, params map[string]any, opts *InstallAppOptions) (*InstallAppResult, error) {
 	if opts != nil {
 		if opts.MD5 != "" {
 			params["md5"] = opts.MD5
