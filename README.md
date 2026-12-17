@@ -442,7 +442,8 @@ proxy carries it, so only traffic that follows the system proxy goes through it.
 a stable key per instance, for a provider that gives each session its own address.
 
 With `Domains: []string{limrun.ProxyAllTraffic}`, a macOS instance sends all its traffic
-through the proxy; Android and iOS instances cannot use such a proxy. What that covers:
+through the proxy, and an iOS simulator all proxy-aware HTTP(S); an Android instance cannot use
+such a proxy. What that covers on a Mac:
 
 - Every TCP connection the Mac opens to a public address goes through the proxy.
 - UDP other than DNS is dropped, so browsers fall back from QUIC to TCP.

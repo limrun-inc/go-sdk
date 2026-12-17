@@ -372,8 +372,8 @@ type IosInstanceNewParamsSpec struct {
 	// A request for one of them fails if the proxy cannot carry it, and never
 	// connects directly. Everything else leaves as usual, traffic that ignores the
 	// system proxy included. Domains added later apply to new instances only. A proxy
-	// that takes all traffic is refused: only a macOS instance can use one. Not on
-	// watch simulators. An instance takes a tunnel or a proxy, not both.
+	// that takes all traffic carries every request that follows the system proxy. Not
+	// on watch simulators. An instance takes a tunnel or a proxy, not both.
 	Proxy param.Opt[string] `json:"proxy,omitzero"`
 	// ResidentialProxy points the simulator's system HTTP and HTTPS proxy at a
 	// residential proxy that Limrun runs, before the instance turns ready and for
