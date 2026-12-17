@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"time"
 
@@ -39,32 +38,10 @@ func NewMacosInstanceService(opts ...option.RequestOption) (r MacosInstanceServi
 	return
 }
 
-// residentialProxy is what a create names in spec.proxy to ask for the
-// residential proxy Limrun runs.
-const residentialProxy = "limrun/residential"
-
-var proxyCountry = regexp.MustCompile(`^[A-Z]{2}$`)
-
 // Create a macOS instance
 func (r *MacosInstanceService) New(ctx context.Context, params MacosInstanceNewParams, opts ...option.RequestOption) (res *MacosInstance, err error) {
-	if params.Spec.ProxyCountry.Valid() && !params.Spec.ResidentialProxy {
-		return nil, errors.New("Spec.ProxyCountry applies to Spec.ResidentialProxy only")
-	}
-	if params.Spec.ResidentialProxy {
-		if params.Spec.Proxy.Valid() || params.Spec.Tunnel.Valid() {
-			return nil, errors.New("Spec.ResidentialProxy cannot be combined with Spec.Proxy or Spec.Tunnel")
-		}
-		// An API that predates the residential proxy would ignore a new field and start a
-		// Mac that connects directly. It refuses this value, which is no valid proxy name.
-		params.Spec.Proxy = param.NewOpt(residentialProxy)
-		// The country rides in the same value, for the same reason: an API that predates
-		// countries would ignore a field and exit somewhere else.
-		if params.Spec.ProxyCountry.Valid() {
-			if !proxyCountry.MatchString(params.Spec.ProxyCountry.Value) {
-				return nil, errors.New("Spec.ProxyCountry is an uppercase two-letter country code, such as DE")
-			}
-			params.Spec.Proxy = param.NewOpt(residentialProxy + "/" + params.Spec.ProxyCountry.Value)
-		}
+	if params.Spec.Proxy, err = residentialProxyRequest(params.Spec.ResidentialProxy, params.Spec.Proxy, params.Spec.Tunnel, params.Spec.ProxyCountry); err != nil {
+		return nil, err
 	}
 	if params.Spec.Egress != nil && params.Spec.Egress.Headers != nil {
 		return r.newWithEgressHeaders(ctx, params, opts...)

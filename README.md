@@ -442,8 +442,8 @@ proxy carries it, so only traffic that follows the system proxy goes through it.
 a stable key per instance, for a provider that gives each session its own address.
 
 With `Domains: []string{limrun.ProxyAllTraffic}`, a macOS instance sends all its traffic
-through the proxy, and an iOS simulator all proxy-aware HTTP(S); an Android instance cannot use
-such a proxy. What that covers on a Mac:
+through the proxy, as does an Android instance, and an iOS simulator all proxy-aware HTTP(S).
+What that covers on a Mac:
 
 - Every TCP connection the Mac opens to a public address goes through the proxy.
 - UDP other than DNS is dropped, so browsers fall back from QUIC to TCP.
@@ -452,10 +452,10 @@ such a proxy. What that covers on a Mac:
 - If the proxy fails, connections fail. Nothing leaves directly.
 
 
-### Send a Mac's or an iOS simulator's traffic through a residential proxy that Limrun runs
+### Send an instance's traffic through a residential proxy that Limrun runs
 
-Without a provider of your own, a macOS instance or an iOS simulator can use Limrun's, for
-organizations it is enabled for. A Mac sends all its traffic through it:
+Without a provider of your own, a macOS instance, an iOS simulator or an Android instance can
+use Limrun's, for organizations it is enabled for. A Mac sends all its traffic through it:
 
 ```go
 mac, err := client.MacosInstances.New(ctx, limrun.MacosInstanceNewParams{
@@ -468,7 +468,7 @@ UDP other than DNS is dropped, DNS lookups still leave from Limrun, and the Mac 
 the proxy cannot carry a connection, it fails: nothing falls back to a direct connection. It
 cannot be combined with `Proxy` or `Tunnel`, and the instance reports `Spec.ResidentialProxy`.
 
-`ProxyCountry` names the country it exits in, on macOS and iOS:
+`ProxyCountry` names the country it exits in, on macOS, iOS and Android:
 
 ```go
 Spec: limrun.MacosInstanceNewParamsSpec{ResidentialProxy: true, ProxyCountry: limrun.String("DE")},
@@ -491,6 +491,10 @@ instance turns ready. Safari and apps that follow the system proxy leave through
 request fails instead of connecting directly when the proxy cannot carry it. Traffic that
 ignores the system proxy, such as raw sockets, UDP and an app that sets its own proxy
 configuration, is not carried.
+
+An Android instance takes it too, as `AndroidInstanceNewParamsSpec{ResidentialProxy: true}`. Every
+TCP connection the device opens to a public IPv4 address goes through the proxy; UDP other than
+DNS is refused and there is no IPv6.
 
 ### Request fields
 
