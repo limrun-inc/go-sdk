@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/limrun-inc/go-sdk/build"
+	"github.com/limrun-inc/go-sdk/chrome"
 	"github.com/limrun-inc/go-sdk/internal/requestconfig"
 	"github.com/limrun-inc/go-sdk/macos"
 	"github.com/limrun-inc/go-sdk/option"
@@ -90,6 +91,23 @@ func (r *WindowsInstanceService) CreateClientWithCredentials(apiURL, token strin
 		return nil, err
 	}
 	return windows.NewClient(apiURL, token, opts...)
+}
+
+// ChromeClient drives the screen of a running Chrome instance, records it and
+// opens URLs in its active tab.
+type ChromeClient = chrome.Client
+
+// CreateClient connects to a running Chrome instance.
+func (r *ChromeInstanceService) CreateClient(instance ChromeInstance, opts ...build.Option) (*ChromeClient, error) {
+	return r.CreateClientWithCredentials(instance.Status.APIURL, instance.Status.Token, opts...)
+}
+
+// CreateClientWithCredentials connects to a Chrome instance using an API URL and instance token.
+func (r *ChromeInstanceService) CreateClientWithCredentials(apiURL, token string, opts ...build.Option) (*ChromeClient, error) {
+	if err := instanceCredentials(apiURL, token); err != nil {
+		return nil, err
+	}
+	return chrome.NewClient(apiURL, token, opts...)
 }
 
 type AttachedSimulator struct {

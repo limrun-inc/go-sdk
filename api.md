@@ -19,7 +19,7 @@ Create a client with `limrun.NewClient()`. It reads `LIM_API_KEY` and
 | `MacosInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete`, `CreateClient`, `CreateClientWithCredentials` |
 | `Proxies` | `New(ctx, organizationID, params)`, `List(ctx, organizationID)`, `Update(ctx, organizationID, id, params)`, `Delete(ctx, organizationID, id)` |
 | `WindowsInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete`, `CreateClient`, `CreateClientWithCredentials` |
-| `ChromeInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete` |
+| `ChromeInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete`, `CreateClient`, `CreateClientWithCredentials`, `ListRecordings` |
 | `Assets` | `List`, `Get`, `GetOrNew`, `GetOrUpload`, `Update`, `CreateUploadURL`, `Delete` |
 | `AccessTokens` | `New`, `Revoke` |
 | `XcodeSnapshots`, `IosSnapshots`, `GradleSnapshots` | `List`, `Get`, `Delete`, scoped by organization |
@@ -72,16 +72,17 @@ onto an image of the same Windows build and lineage, named by
 `windows.ErrSnapshotsUnavailable` on an image that keeps no snapshots, or an
 instance that is gone.
 
-A Chrome instance is one Chrome browser on Linux and has no client
-package. Connect a DevTools protocol client to the WebSocket at
-`<Status.APIURL>/cdp` with `Status.Token` as a Bearer `Authorization` header.
+A Chrome instance is one Chrome browser on Linux. Its client drives the
+browser's screen and opens URLs; for everything else, connect a DevTools
+protocol client to the WebSocket at `<Status.APIURL>/cdp` with `Status.Token`
+as a Bearer `Authorization` header.
 
 ## Instance clients
 
 Pass a ready instance to its service's `CreateClient` method. For an API URL and
 token, construct a client directly with `ios.NewClient`, `android.NewClient`,
-`build.NewXcodeClient`, `build.NewGradleClient`, `macos.NewClient`, or
-`windows.NewClient`.
+`build.NewXcodeClient`, `build.NewGradleClient`, `macos.NewClient`,
+`windows.NewClient`, or `chrome.NewClient`.
 
 | Package | Operations |
 | --- | --- |
@@ -90,6 +91,7 @@ token, construct a client directly with `ios.NewClient`, `android.NewClient`,
 | `build` | Xcode and Gradle execution, shell commands, process output and cancellation, resumable build logs, XCTest and store-upload events, file sync and download, simulator attachment, Xcode selection, and Bazel remote execution |
 | `macos` | Shell commands as the guest user (`Run`), folder sync into the guest (`Sync`), file transfer and management (`PushFile`, `Pull`, `ListFiles`, `DeleteFile`), SSH access (`EnableSSH`), TCP port forwarding into the guest (`StartPortForward`), disk snapshot restores (`RestoreSnapshot`), screenshots, and mouse and keyboard input (`Tap`, `TypeText`, `PressKey`, `Scroll`, `Drag`) |
 | `windows` | Screenshots, mouse and keyboard input (`Tap`, `TypeText`, `PressKey`, `Scroll`, `Drag`), apps (`ListApps`, `LaunchApp`, `TerminateApp`, and `InstallApp` from an `.msi` or `.exe` URL), PowerShell and cmd commands (`Exec`), and trusted CA certificates (`AddCACertificate`) |
+| `chrome` | Opening a URL in the active tab (`OpenURL`), screenshots, mouse and keyboard input (`Tap`, `TypeText`, `PressKey`, `Scroll`, `Drag`), and screen recordings (`StartRecording`, `StopRecording`) |
 
 Close iOS and Android clients with `Close`. Control connections reconnect with
 bounded backoff. Requests in flight fail when their connection drops; callers
@@ -129,6 +131,7 @@ go doc github.com/limrun-inc/go-sdk/build.XcodeClient
 go doc github.com/limrun-inc/go-sdk/build.GradleClient
 go doc github.com/limrun-inc/go-sdk/macos.Client
 go doc github.com/limrun-inc/go-sdk/windows.Client
+go doc github.com/limrun-inc/go-sdk/chrome.Client
 go doc github.com/limrun-inc/go-sdk/tunnel
 ```
 

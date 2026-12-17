@@ -1,0 +1,371 @@
+package chrome_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+	limrun "github.com/limrun-inc/go-sdk"
+	"github.com/limrun-inc/go-sdk/chrome"
+	"github.com/limrun-inc/go-sdk/option"
+)
+
+type recorded struct {
+	Path, Auth string
+}
+
+// browser is what the fake instance's DevTools relay answers: the tabs
+// Target.getTargets lists and the error text Page.navigate reports.
+type browser struct {
+	targets       []map[string]any
+	navigateError string
+	// stall makes Page.navigate never answer, as a site that never responds.
+	stall bool
+	// refuse makes the relay refuse every token, as for one without control.
+	refuse bool
+}
+
+// instance stands in for a Chrome instance: the signaling WebSocket for screen
+// commands, the DevTools relay at /cdp, and finished recordings at /files.
+// signals returns each signaling request without its client-chosen id, and
+// devtools each DevTools command without its id.
+func instance(t *testing.T, b browser) (srv *httptest.Server, requests func() []recorded, signals, devtools func() []string) {
+	t.Helper()
+	var mu sync.Mutex
+	var reqs []recorded
+	var sigs, cdps []string
+	upgrader := websocket.Upgrader{}
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/signaling":
+			if r.URL.Query().Get("token") != "control" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			ws, err := upgrader.Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer ws.Close()
+			for {
+				var msg map[string]any
+				if err := ws.ReadJSON(&msg); err != nil {
+					return
+				}
+				id := msg["id"]
+				delete(msg, "id")
+				raw, _ := json.Marshal(msg)
+				mu.Lock()
+				sigs = append(sigs, string(raw))
+				mu.Unlock()
+				out := reply(msg)
+				out["id"] = id
+				if err := ws.WriteJSON(out); err != nil {
+					return
+				}
+			}
+		case "/cdp":
+			// The relay takes the token only as a Bearer header.
+			if r.Header.Get("Authorization") != "Bearer control" || r.URL.RawQuery != "" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			if b.refuse {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			ws, err := upgrader.Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer ws.Close()
+			for {
+				var msg map[string]any
+				if err := ws.ReadJSON(&msg); err != nil {
+					return
+				}
+				id := msg["id"]
+				delete(msg, "id")
+				raw, _ := json.Marshal(msg)
+				mu.Lock()
+				cdps = append(cdps, string(raw))
+				mu.Unlock()
+				// The browser sends events between replies, and replies to
+				// other clients' ids never reach this one, so an event comes
+				// first to check the client skips it.
+				_ = ws.WriteJSON(map[string]any{"method": "Target.targetInfoChanged", "params": map[string]any{}})
+				out := map[string]any{"id": id}
+				switch msg["method"] {
+				case "Target.getTargets":
+					out["result"] = map[string]any{"targetInfos": b.targets}
+				case "Target.attachToTarget":
+					out["result"] = map[string]any{"sessionId": "S-" + msg["params"].(map[string]any)["targetId"].(string)}
+				case "Page.navigate":
+					if msg["params"].(map[string]any)["url"] == "not a url" {
+						out["error"] = map[string]any{"code": -32000, "message": "Cannot navigate to invalid URL"}
+						break
+					}
+					if b.stall {
+						continue
+					}
+					result := map[string]any{"frameId": "F1", "loaderId": "L1"}
+					if b.navigateError != "" {
+						result["errorText"] = b.navigateError
+					}
+					out["result"] = result
+				default:
+					out["result"] = map[string]any{}
+				}
+				if err := ws.WriteJSON(out); err != nil {
+					return
+				}
+			}
+		case "/files":
+			mu.Lock()
+			reqs = append(reqs, recorded{r.URL.RequestURI(), r.Header.Get("Authorization")})
+			mu.Unlock()
+			w.Header().Set("Content-Type", "video/mp4")
+			_, _ = w.Write([]byte("mp4"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	requests = func() []recorded { mu.Lock(); defer mu.Unlock(); return append([]recorded(nil), reqs...) }
+	signals = func() []string { mu.Lock(); defer mu.Unlock(); return append([]string(nil), sigs...) }
+	devtools = func() []string { mu.Lock(); defer mu.Unlock(); return append([]string(nil), cdps...) }
+	return srv, requests, signals, devtools
+}
+
+// reply is what a Chrome instance answers a signaling request with.
+func reply(msg map[string]any) map[string]any {
+	kind, _ := msg["type"].(string)
+	result := map[string]any{"type": kind + "Result"}
+	switch kind {
+	case "screenshot":
+		result["base64"] = base64.StdEncoding.EncodeToString([]byte{0xff, 0xd8, 0xff})
+		result["width"], result["height"] = 1280, 800
+	case "tap":
+		if msg["x"] == float64(5000) {
+			result["error"] = "(5000, 1) is outside the 1280x800 screen"
+		}
+	case "startVideoRecordingSession", "stopVideoRecordingSession":
+		result["recordingId"] = "rec-1"
+	}
+	return result
+}
+
+func connect(t *testing.T, apiURL string) *chrome.Client {
+	t.Helper()
+	c, err := chrome.NewClient(apiURL, "control")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	return c
+}
+
+func TestClientSendsEachCommand(t *testing.T) {
+	srv, _, signals, _ := instance(t, browser{})
+	ctx := context.Background()
+	c := connect(t, srv.URL+"/")
+	jpeg, err := c.Screenshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(jpeg, []byte{0xff, 0xd8, 0xff}) {
+		t.Errorf("screenshot = %x", jpeg)
+	}
+	duration := 100
+	for _, err := range []error{
+		c.Tap(ctx, chrome.Point{X: 10, Y: 20}, &chrome.TapOptions{Button: chrome.ButtonRight}),
+		c.Tap(ctx, chrome.Point{X: 7, Y: 8}, nil),
+		c.TypeText(ctx, "hi"),
+		c.PressKey(ctx, "l", chrome.ModifierMeta),
+		c.PressKey(ctx, "tab", chrome.ModifierControl, chrome.ModifierShift),
+		c.PressKey(ctx, "enter"),
+		c.Scroll(ctx, chrome.ScrollOptions{DY: 300, At: &chrome.Point{X: 5, Y: 6}}),
+		c.Scroll(ctx, chrome.ScrollOptions{DX: -4}),
+		c.Drag(ctx, chrome.Point{X: 1, Y: 2}, chrome.Point{X: 3, Y: 4}, &chrome.DragOptions{DurationMs: &duration}),
+		c.Drag(ctx, chrome.Point{X: 1, Y: 2}, chrome.Point{X: 3, Y: 4}, nil),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{
+		`{"type":"screenshot"}`,
+		`{"button":"right","type":"tap","x":10,"y":20}`,
+		`{"type":"tap","x":7,"y":8}`,
+		`{"text":"hi","type":"typeText"}`,
+		`{"key":"l","modifiers":["meta"],"type":"pressKey"}`,
+		`{"key":"tab","modifiers":["control","shift"],"type":"pressKey"}`,
+		`{"key":"enter","type":"pressKey"}`,
+		`{"coordinate":[5,6],"dx":0,"dy":300,"type":"scroll"}`,
+		`{"dx":-4,"dy":0,"type":"scroll"}`,
+		`{"durationMs":100,"fromX":1,"fromY":2,"toX":3,"toY":4,"type":"drag"}`,
+		`{"fromX":1,"fromY":2,"toX":3,"toY":4,"type":"drag"}`,
+	}
+	if got := signals(); !reflect.DeepEqual(got, want) {
+		t.Errorf("signals =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestCommandErrorsCarryTheInstancesMessage(t *testing.T) {
+	srv, _, _, _ := instance(t, browser{})
+	err := connect(t, srv.URL).Tap(context.Background(), chrome.Point{X: 5000, Y: 1}, nil)
+	var rejected *chrome.CommandError
+	if !errors.As(err, &rejected) || rejected.Message != "(5000, 1) is outside the 1280x800 screen" {
+		t.Errorf("err = %#v", err)
+	}
+}
+
+func TestNewClientFailsWithoutTheSignalingSocket(t *testing.T) {
+	srv, _, _, _ := instance(t, browser{})
+	if _, err := chrome.NewClient(srv.URL, "wrong"); err == nil {
+		t.Error("a refused signaling socket must fail NewClient")
+	}
+}
+
+func TestCreateClientNeedsToken(t *testing.T) {
+	srv, _, _, _ := instance(t, browser{})
+	svc := limrun.NewChromeInstanceService()
+	if _, err := svc.CreateClient(limrun.ChromeInstance{Status: limrun.ChromeInstanceStatus{APIURL: srv.URL}}); err == nil {
+		t.Error("an instance without a token must fail")
+	}
+	c, err := svc.CreateClient(limrun.ChromeInstance{Status: limrun.ChromeInstanceStatus{APIURL: srv.URL, Token: "control"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Close()
+}
+
+func TestOpenURLNavigatesTheFirstTab(t *testing.T) {
+	srv, _, signals, devtools := instance(t, browser{targets: []map[string]any{
+		{"targetId": "W1", "type": "service_worker", "url": "https://example.com/sw.js"},
+		{"targetId": "T1", "type": "page", "url": "about:blank"},
+		{"targetId": "T2", "type": "page", "url": "https://example.org/"},
+	}})
+	c := connect(t, srv.URL)
+	if err := c.OpenURL(context.Background(), "https://example.com/"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		`{"method":"Target.getTargets"}`,
+		`{"method":"Target.activateTarget","params":{"targetId":"T1"}}`,
+		`{"method":"Target.attachToTarget","params":{"flatten":true,"targetId":"T1"}}`,
+		`{"method":"Page.navigate","params":{"url":"https://example.com/"},"sessionId":"S-T1"}`,
+	}
+	if got := devtools(); !reflect.DeepEqual(got, want) {
+		t.Errorf("devtools =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if got := signals(); len(got) != 0 {
+		t.Errorf("signals = %v, want none", got)
+	}
+}
+
+func TestOpenURLReportsWhyTheBrowserCouldNotOpenIt(t *testing.T) {
+	tab := []map[string]any{{"targetId": "T1", "type": "page"}}
+	for _, tc := range []struct {
+		name    string
+		browser browser
+		url     string
+		want    string
+	}{
+		{"failed navigation", browser{targets: tab, navigateError: "net::ERR_NAME_NOT_RESOLVED"}, "https://nowhere.invalid/", "net::ERR_NAME_NOT_RESOLVED"},
+		{"refused command", browser{targets: tab}, "not a url", "Cannot navigate to invalid URL"},
+		{"no tab", browser{targets: []map[string]any{{"targetId": "W1", "type": "service_worker"}}}, "https://example.com/", "no open tab"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, _, _, _ := instance(t, tc.browser)
+			err := connect(t, srv.URL).OpenURL(context.Background(), tc.url)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("err = %v, want one naming %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestOpenURLStopsWithItsContext(t *testing.T) {
+	srv, _, _, _ := instance(t, browser{targets: []map[string]any{{"targetId": "T1", "type": "page"}}, stall: true})
+	c := connect(t, srv.URL)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if err := c.OpenURL(ctx, "https://example.com/"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("err = %v, want the context's deadline", err)
+	}
+}
+
+func TestOpenURLReportsARefusedRelay(t *testing.T) {
+	srv, _, _, _ := instance(t, browser{refuse: true})
+	err := connect(t, srv.URL).OpenURL(context.Background(), "https://example.com/")
+	if err == nil || !strings.Contains(err.Error(), "403") {
+		t.Errorf("err = %v, want the relay's 403", err)
+	}
+}
+
+func TestRecordingStopsIntoALocalFile(t *testing.T) {
+	ctx := context.Background()
+	srv, requests, signals, _ := instance(t, browser{})
+	c := connect(t, srv.URL)
+	quality := 8
+	id, err := c.StartRecording(ctx, &chrome.RecordingOptions{Quality: &quality})
+	if err != nil || id != "rec-1" {
+		t.Fatalf("StartRecording = %q, %v", id, err)
+	}
+	local := filepath.Join(t.TempDir(), "run.mp4")
+	got, err := c.StopRecording(ctx, "", &chrome.SaveRecordingTo{LocalPath: local, PresignedURL: "https://bucket.example/put"})
+	if err != nil || got != srv.URL+"/files?name=recording_rec-1.mp4" {
+		t.Fatalf("StopRecording = %q, %v", got, err)
+	}
+	if b, err := os.ReadFile(local); err != nil || string(b) != "mp4" {
+		t.Errorf("the local file holds %q, %v", b, err)
+	}
+	ttl := int64(600)
+	if _, err := c.StartRecording(ctx, &chrome.RecordingOptions{RecordingID: "kept", Persist: &chrome.PersistOption{TTLSeconds: &ttl}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.StopRecording(ctx, "Not Valid", nil); err == nil {
+		t.Error("StopRecording took an ID the instance refuses")
+	}
+	want := []string{
+		`{"quality":8,"type":"startVideoRecordingSession"}`,
+		`{"type":"stopVideoRecordingSession","upload":{"presignedUrl":"https://bucket.example/put"}}`,
+		`{"persist":true,"recordingId":"kept","ttlSeconds":600,"type":"startVideoRecordingSession"}`,
+	}
+	if got := signals(); !reflect.DeepEqual(got, want) {
+		t.Errorf("signals =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if reqs := requests(); len(reqs) != 1 || reqs[0].Path != "/files?name=recording_rec-1.mp4" || reqs[0].Auth != "Bearer control" {
+		t.Errorf("requests = %+v", reqs)
+	}
+}
+
+func TestListRecordingsReadsTheInstancesSessionArtifacts(t *testing.T) {
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.RequestURI())
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(srv.Close)
+	client := limrun.NewClient(option.WithBaseURL(srv.URL), option.WithAPIKey("key"))
+	if _, err := client.ChromeInstances.ListRecordings(context.Background(), "chrome_eu_01h"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"/v1/chrome_instances/chrome_eu_01h/session_artifacts?kind=recording"}; !reflect.DeepEqual(paths, want) {
+		t.Errorf("paths = %v, want %v", paths, want)
+	}
+}

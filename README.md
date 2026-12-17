@@ -403,9 +403,25 @@ fmt.Println(chrome.Status.State, chrome.Status.APIURL)
 err = client.ChromeInstances.Delete(ctx, chrome.Metadata.ID)
 ```
 
-Scripts drive the browser through the DevTools protocol: connect a WebSocket to
-`<Status.APIURL>/cdp`, using `wss` in place of `https`, and send `Status.Token`
-as a Bearer `Authorization` header.
+`ChromeInstances.CreateClient` returns a client from the `chrome` package that
+opens a URL in the browser's active tab, takes screenshots, clicks, types,
+presses keys, scrolls and drags on the browser's screen, and records it:
+
+```go
+browser, err := client.ChromeInstances.CreateClient(*chrome)
+if err != nil {
+	panic(err)
+}
+defer browser.Close()
+if err := browser.OpenURL(ctx, "https://example.com"); err != nil {
+	panic(err)
+}
+jpeg, err := browser.Screenshot(ctx)
+```
+
+Scripts drive the browser itself through the DevTools protocol: connect a
+WebSocket to `<Status.APIURL>/cdp`, using `wss` in place of `https`, and send
+`Status.Token` as a Bearer `Authorization` header.
 
 ### Send an instance's traffic through your own proxy
 

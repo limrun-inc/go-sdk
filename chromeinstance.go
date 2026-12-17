@@ -16,13 +16,15 @@ import (
 	"github.com/limrun-inc/go-sdk/packages/pagination"
 	"github.com/limrun-inc/go-sdk/packages/param"
 	"github.com/limrun-inc/go-sdk/packages/respjson"
+	"github.com/limrun-inc/go-sdk/session"
 )
 
 // ChromeInstanceService contains methods and other services that help with
 // interacting with the limrun API.
 //
-// A Chrome instance is one Chrome browser on Linux. Scripts drive it through
-// the DevTools protocol at `<Status.APIURL>/cdp`.
+// A Chrome instance is one Chrome browser on Linux. CreateClient returns a
+// client that drives its screen, records it and opens URLs; scripts drive the
+// browser itself through the DevTools protocol at `<Status.APIURL>/cdp`.
 //
 // Note, unlike clients, this service does not read variables from the environment
 // automatically. You should not instantiate this service directly, and instead use
@@ -472,4 +474,12 @@ type ChromeInstanceUpdateParamsSpecRole struct {
 func (r ChromeInstanceUpdateParamsSpecRole) MarshalJSON() ([]byte, error) {
 	type shadow ChromeInstanceUpdateParamsSpecRole
 	return param.MarshalObject(r, (*shadow)(&r))
+}
+
+// ListRecordings lists the instance's persisted screen recordings, also after
+// it ends, until each expires.
+func (r *ChromeInstanceService) ListRecordings(ctx context.Context, id string, opts ...option.RequestOption) (res []session.Artifact, err error) {
+	opts = append(opts, option.WithQuery("kind", string(session.Recording)))
+	err = requestconfig.ExecuteNewRequest(ctx, http.MethodGet, "v1/chrome_instances/"+url.PathEscape(id)+"/session_artifacts", nil, &res, slices.Concat(r.Options, opts)...)
+	return
 }
