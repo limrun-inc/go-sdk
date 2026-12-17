@@ -110,6 +110,8 @@ func instance(t *testing.T, b browser) (srv *httptest.Server, requests func() []
 				switch msg["method"] {
 				case "Target.getTargets":
 					out["result"] = map[string]any{"targetInfos": b.targets}
+				case "Target.createTarget":
+					out["result"] = map[string]any{"targetId": "N1"}
 				case "Target.attachToTarget":
 					out["result"] = map[string]any{"sessionId": "S-" + msg["params"].(map[string]any)["targetId"].(string)}
 				case "Page.navigate":
@@ -283,7 +285,10 @@ func TestOpenURLOpensATabWhenTheBrowserHasNone(t *testing.T) {
 	}
 	want := []string{
 		`{"method":"Target.getTargets"}`,
-		`{"method":"Target.createTarget","params":{"url":"https://example.com/"}}`,
+		`{"method":"Target.createTarget","params":{"url":"about:blank"}}`,
+		`{"method":"Target.attachToTarget","params":{"flatten":true,"targetId":"N1"}}`,
+		`{"method":"Page.navigate","params":{"url":"https://example.com/"},"sessionId":"S-N1"}`,
+		`{"method":"Target.activateTarget","params":{"targetId":"N1"}}`,
 	}
 	if got := devtools(); !reflect.DeepEqual(got, want) {
 		t.Errorf("devtools =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -300,6 +305,7 @@ func TestOpenURLReportsWhyTheBrowserCouldNotOpenIt(t *testing.T) {
 	}{
 		{"failed navigation", browser{targets: tab, navigateError: "net::ERR_NAME_NOT_RESOLVED"}, "https://nowhere.invalid/", "net::ERR_NAME_NOT_RESOLVED"},
 		{"refused command", browser{targets: tab}, "not a url", "Cannot navigate to invalid URL"},
+		{"failed navigation in a new tab", browser{navigateError: "net::ERR_NAME_NOT_RESOLVED"}, "https://nowhere.invalid/", "net::ERR_NAME_NOT_RESOLVED"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, _, _, devtools := instance(t, tc.browser)

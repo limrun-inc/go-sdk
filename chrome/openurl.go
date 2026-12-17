@@ -67,7 +67,16 @@ func openURL(dt *devTools, rawURL string) error {
 		}
 	}
 	if tab == "" {
-		return dt.call("", "Target.createTarget", map[string]string{"url": rawURL}, nil)
+		// The new tab starts blank and loads the URL below like any other, so a
+		// URL that cannot load fails here too: a tab created with the URL
+		// reports nothing about its load.
+		var created struct {
+			TargetID string `json:"targetId"`
+		}
+		if err := dt.call("", "Target.createTarget", map[string]string{"url": "about:blank"}, &created); err != nil {
+			return err
+		}
+		tab = created.TargetID
 	}
 	var attached struct {
 		SessionID string `json:"sessionId"`
