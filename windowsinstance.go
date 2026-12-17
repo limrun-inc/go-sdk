@@ -229,8 +229,8 @@ type WindowsInstanceStatus struct {
 	//     details when available.
 	TerminationReason string `json:"terminationReason"`
 	// The disk snapshot save the instance runs when it terminates, under the key a
-	// client gave the guest client's RestoreSnapshot. Absent until the instance is
-	// deleted.
+	// client gave the guest client's RestoreSnapshot or, without one, the key of
+	// the Snapshot it was created with. Absent until the instance is deleted.
 	Snapshot WindowsInstanceStatusSnapshot `json:"snapshot"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
@@ -326,6 +326,11 @@ func (r *WindowsInstanceNewParamsMetadata) UnmarshalJSON(data []byte) error {
 type WindowsInstanceNewParamsSpec struct {
 	// Inline instance role. Omit for the organization's compatibility default.
 	Role WindowsInstanceNewParamsSpecRole `json:"role,omitzero"`
+	// The disk snapshot the instance restores and saves. Its keys are asset
+	// names, so Role must grant them: read on each restore key, and upload, and
+	// create or update, on Key. Start the restore with the guest client's
+	// RestoreSnapshot, with no keys.
+	Snapshot *DesktopSnapshotConfig `json:"snapshot,omitzero"`
 
 	// Maximum runtime regardless of activity. Omit to use the organization default
 	// for this platform. Set to "0" to disable the hard timeout.

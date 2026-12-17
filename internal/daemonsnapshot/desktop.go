@@ -22,9 +22,9 @@ type DesktopRequest struct {
 type DesktopProgress struct {
 	// Phase is one of "resolving", "downloading", "extracting", "restored",
 	// "skipped" or "failed". New values may be added over time. A request with
-	// neither Key nor RestoreKeys restores nothing, and reports the save the
-	// instance runs when it terminates instead: Phase is then the save's, such
-	// as "idle".
+	// neither Key nor RestoreKeys, to an instance that restores no keys of its
+	// own, restores nothing and reports the save the instance runs when it
+	// terminates instead: Phase is then the save's, such as "idle".
 	Phase string `json:"phase"`
 	// Key is the asset name the restore matched.
 	Key string `json:"key,omitempty"`
@@ -91,11 +91,16 @@ func isRestoreTerminal(phase string) bool {
 // distinct state. It returns ErrUnavailable when the instance has no POST
 // /snapshot.
 func RestoreDesktop(ctx context.Context, c direct.Client, request DesktopRequest, onProgress func(DesktopProgress), timeout time.Duration) (*DesktopProgress, error) {
-	restores := len(request.RestoreKeys) > 0 || request.Key != ""
+	// A request that names no key leaves the choice to the instance, which restores the keys it
+	// was created with.
+	named := len(request.RestoreKeys) > 0 || request.Key != ""
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var last *DesktopProgress
 	err := Follow(waitCtx, c, request, func(report desktopReport) bool {
+		// An instance that leaves its restore disabled predates the keys of a create, and reports
+		// the save, as signaling does.
+		restores := named || report.Restore.Phase != "disabled"
 		current := report.progress(restores)
 		if (last == nil || *last != current) && onProgress != nil {
 			onProgress(current)

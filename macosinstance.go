@@ -282,8 +282,8 @@ type MacosInstanceStatus struct {
 	//     details when available.
 	TerminationReason string `json:"terminationReason"`
 	// The disk snapshot save the instance runs when it terminates, under the key a
-	// client gave the guest client's RestoreSnapshot. Absent until the instance is
-	// deleted.
+	// client gave the guest client's RestoreSnapshot or, without one, the key of
+	// the Snapshot it was created with. Absent until the instance is deleted.
 	Snapshot MacosInstanceStatusSnapshot `json:"snapshot"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
@@ -375,6 +375,11 @@ func (r *MacosInstanceNewParamsMetadata) UnmarshalJSON(data []byte) error {
 type MacosInstanceNewParamsSpec struct {
 	// Inline instance role. Omit for the organization's compatibility default.
 	Role MacosInstanceNewParamsSpecRole `json:"role,omitzero"`
+	// The disk snapshot the instance restores and saves. Its keys are asset
+	// names, so Role must grant them: read on each restore key, and upload, and
+	// create or update, on Key. Start the restore with the guest client's
+	// RestoreSnapshot, with no keys.
+	Snapshot *DesktopSnapshotConfig `json:"snapshot,omitzero"`
 	// Egress holds the instance's own outbound traffic settings. The API takes
 	// no such field: New leaves it out of the request and applies it to the
 	// ready instance, as described in macosinstance_egress.go.

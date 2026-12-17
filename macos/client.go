@@ -242,10 +242,12 @@ func (c *Client) SetEgressHeaders(ctx context.Context, set EgressHeaders) (*Egre
 // RestoreSnapshotOptions configures RestoreSnapshot.
 type RestoreSnapshotOptions struct {
 	// Key is the asset name the instance saves its changes under when it
-	// terminates. It is set once.
+	// terminates. It is set once, and defaults to the key of the Snapshot the
+	// instance was created with.
 	Key string
 	// RestoreKeys are asset names, or name prefixes, to restore from, in order.
-	// They default to Key.
+	// They default to Key, then to the restore keys of the Snapshot the
+	// instance was created with.
 	RestoreKeys []string
 	// EncryptionKey is a base64 AES-256 key, 32 random bytes, that encrypts the
 	// save and decrypts the restore. Limrun stores no copy, so a lost key makes
@@ -279,8 +281,11 @@ type SnapshotProgress = daemonsnapshot.DesktopProgress
 //
 // Each restore key is tried in order: its exact name first, then the newest
 // asset whose name starts with it, skipping snapshots saved on another macOS
-// build. Without RestoreKeys, Key is restored. Without either, nothing is
-// restored, and the result is the save's state. Call it once the instance is ready and before using the guest;
+// build. Without RestoreKeys, Key is restored. Without either, the instance
+// restores the keys of the Snapshot it was created with and saves under that
+// key. An instance created without one then restores nothing, and the result
+// is a skipped restore; one from before New took a Snapshot refuses the request
+// with HTTP 400. Call it once the instance is ready and before using the guest;
 // asking again joins the restore already running. It returns the final
 // progress event, and OnProgress sees every event, with byte counts while
 // downloading. A stream that ends before a terminal phase (restored, skipped

@@ -180,7 +180,7 @@ func TestWindowsInstanceRoutes(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Error(err)
 			}
-			if string(body["metadata"]) != `{"labels":{"env":"test"}}` || string(body["spec"]) != `{"inactivityTimeout":"5m","jurisdiction":"eu"}` {
+			if string(body["metadata"]) != `{"labels":{"env":"test"}}` || string(body["spec"]) != `{"snapshot":{"key":"my-pc","restoreKeys":["my-pc","base-"]},"inactivityTimeout":"5m","jurisdiction":"eu"}` {
 				t.Errorf("create body=%v", body)
 			}
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/windows_instances":
@@ -224,7 +224,10 @@ func TestWindowsInstanceRoutes(t *testing.T) {
 		Wait:          limrun.Bool(true),
 		ReuseIfExists: limrun.Bool(true),
 		Metadata:      limrun.WindowsInstanceNewParamsMetadata{Labels: map[string]string{"env": "test"}},
-		Spec:          limrun.WindowsInstanceNewParamsSpec{InactivityTimeout: limrun.String("5m"), Jurisdiction: "eu"},
+		Spec: limrun.WindowsInstanceNewParamsSpec{
+			InactivityTimeout: limrun.String("5m"), Jurisdiction: "eu",
+			Snapshot: &limrun.DesktopSnapshotConfig{Key: limrun.String("my-pc"), RestoreKeys: []string{"my-pc", "base-"}},
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
