@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.34.0](https://github.com/limrun-inc/go-sdk/compare/v0.33.0...v0.34.0) (2026-12-17)
+
+
+### Features
+
+* choose the residential proxy's exit country ([#143](https://github.com/limrun-inc/go-sdk/issues/143)) ([759ba89](https://github.com/limrun-inc/go-sdk/commit/759ba8996d8219f6cda9b976c0d9c04597a71937))
+* send an iOS simulator's proxied traffic through a residential proxy that Limrun runs ([#140](https://github.com/limrun-inc/go-sdk/issues/140)) ([ee3aacb](https://github.com/limrun-inc/go-sdk/commit/ee3aacb6eaba6b148aa7862f7c87a3cba5b65ea6))
+* the residential proxy and a proxy for all traffic on Android ([#144](https://github.com/limrun-inc/go-sdk/issues/144)) ([13944c6](https://github.com/limrun-inc/go-sdk/commit/13944c6eb044562fcea22e49fe9545822fefbd0f))
+
+
+### Documentation
+
+* an iOS instance takes a proxy of your own through the simulator's system proxy ([#142](https://github.com/limrun-inc/go-sdk/issues/142)) ([b905888](https://github.com/limrun-inc/go-sdk/commit/b9058885a261b8cf0ed452f7f26744605392260d))
+* say that an iOS instance takes the residential proxy, not a proxy of your own ([#141](https://github.com/limrun-inc/go-sdk/issues/141)) ([7a933b5](https://github.com/limrun-inc/go-sdk/commit/7a933b53b87f39359b48c4fffd721a08727ffcfc))
+* **windows:** say which .exe installers run silently and which install as portable apps ([#138](https://github.com/limrun-inc/go-sdk/issues/138)) ([24eecc8](https://github.com/limrun-inc/go-sdk/commit/24eecc8a9b61a8a075e4fd2264973327a5b8a830))
+
 ## [0.33.0](https://github.com/limrun-inc/go-sdk/compare/v0.32.0...v0.33.0) (2026-12-16)
 
 
