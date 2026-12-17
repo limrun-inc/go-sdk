@@ -259,20 +259,34 @@ func TestOpenURLNavigatesTheFirstTab(t *testing.T) {
 		{"targetId": "T2", "type": "page", "url": "https://example.org/"},
 	}})
 	c := connect(t, srv.URL)
-	if err := c.OpenURL(context.Background(), "https://example.com/"); err != nil {
+	if err := c.OpenURL(context.Background(), "https://example.com/", nil); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
 		`{"method":"Target.getTargets"}`,
-		`{"method":"Target.activateTarget","params":{"targetId":"T1"}}`,
 		`{"method":"Target.attachToTarget","params":{"flatten":true,"targetId":"T1"}}`,
 		`{"method":"Page.navigate","params":{"url":"https://example.com/"},"sessionId":"S-T1"}`,
+		`{"method":"Target.activateTarget","params":{"targetId":"T1"}}`,
 	}
 	if got := devtools(); !reflect.DeepEqual(got, want) {
 		t.Errorf("devtools =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	if got := signals(); len(got) != 0 {
 		t.Errorf("signals = %v, want none", got)
+	}
+}
+
+func TestOpenURLOpensATabWhenTheBrowserHasNone(t *testing.T) {
+	srv, _, _, devtools := instance(t, browser{targets: []map[string]any{{"targetId": "W1", "type": "service_worker"}}})
+	if err := connect(t, srv.URL).OpenURL(context.Background(), "https://example.com/", nil); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		`{"method":"Target.getTargets"}`,
+		`{"method":"Target.createTarget","params":{"url":"https://example.com/"}}`,
+	}
+	if got := devtools(); !reflect.DeepEqual(got, want) {
+		t.Errorf("devtools =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 
@@ -286,15 +300,38 @@ func TestOpenURLReportsWhyTheBrowserCouldNotOpenIt(t *testing.T) {
 	}{
 		{"failed navigation", browser{targets: tab, navigateError: "net::ERR_NAME_NOT_RESOLVED"}, "https://nowhere.invalid/", "net::ERR_NAME_NOT_RESOLVED"},
 		{"refused command", browser{targets: tab}, "not a url", "Cannot navigate to invalid URL"},
-		{"no tab", browser{targets: []map[string]any{{"targetId": "W1", "type": "service_worker"}}}, "https://example.com/", "no open tab"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			srv, _, _, _ := instance(t, tc.browser)
-			err := connect(t, srv.URL).OpenURL(context.Background(), tc.url)
+			srv, _, _, devtools := instance(t, tc.browser)
+			err := connect(t, srv.URL).OpenURL(context.Background(), tc.url, nil)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("err = %v, want one naming %q", err, tc.want)
 			}
+			// A tab that did not take the URL stays where it is.
+			for _, sent := range devtools() {
+				if strings.Contains(sent, "Target.activateTarget") {
+					t.Errorf("a failed navigation brought its tab to the front: %s", sent)
+				}
+			}
 		})
+	}
+}
+
+func TestOpenURLRefusesAnEmptyURLBeforeConnecting(t *testing.T) {
+	srv, _, _, devtools := instance(t, browser{})
+	if err := connect(t, srv.URL).OpenURL(context.Background(), "", nil); err == nil {
+		t.Error("an empty URL must fail")
+	}
+	if got := devtools(); len(got) != 0 {
+		t.Errorf("devtools = %v, want none", got)
+	}
+}
+
+func TestOpenURLStopsAtItsTimeout(t *testing.T) {
+	srv, _, _, _ := instance(t, browser{targets: []map[string]any{{"targetId": "T1", "type": "page"}}, stall: true})
+	err := connect(t, srv.URL).OpenURL(context.Background(), "https://example.com/", &chrome.OpenURLOptions{Timeout: 200 * time.Millisecond})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("err = %v, want the timeout", err)
 	}
 }
 
@@ -303,14 +340,14 @@ func TestOpenURLStopsWithItsContext(t *testing.T) {
 	c := connect(t, srv.URL)
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	if err := c.OpenURL(ctx, "https://example.com/"); !errors.Is(err, context.DeadlineExceeded) {
+	if err := c.OpenURL(ctx, "https://example.com/", nil); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("err = %v, want the context's deadline", err)
 	}
 }
 
 func TestOpenURLReportsARefusedRelay(t *testing.T) {
 	srv, _, _, _ := instance(t, browser{refuse: true})
-	err := connect(t, srv.URL).OpenURL(context.Background(), "https://example.com/")
+	err := connect(t, srv.URL).OpenURL(context.Background(), "https://example.com/", nil)
 	if err == nil || !strings.Contains(err.Error(), "403") {
 		t.Errorf("err = %v, want the relay's 403", err)
 	}

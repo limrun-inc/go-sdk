@@ -91,7 +91,7 @@ token, construct a client directly with `ios.NewClient`, `android.NewClient`,
 | `build` | Xcode and Gradle execution, shell commands, process output and cancellation, resumable build logs, XCTest and store-upload events, file sync and download, simulator attachment, Xcode selection, and Bazel remote execution |
 | `macos` | Shell commands as the guest user (`Run`), folder sync into the guest (`Sync`), file transfer and management (`PushFile`, `Pull`, `ListFiles`, `DeleteFile`), SSH access (`EnableSSH`), TCP port forwarding into the guest (`StartPortForward`), disk snapshot restores (`RestoreSnapshot`), screenshots, and mouse and keyboard input (`Tap`, `TypeText`, `PressKey`, `Scroll`, `Drag`) |
 | `windows` | Screenshots, mouse and keyboard input (`Tap`, `TypeText`, `PressKey`, `Scroll`, `Drag`), apps (`ListApps`, `LaunchApp`, `TerminateApp`, and `InstallApp` from an `.msi` or `.exe` URL), PowerShell and cmd commands (`Exec`), and trusted CA certificates (`AddCACertificate`) |
-| `chrome` | Opening a URL in the active tab (`OpenURL`), screenshots, mouse and keyboard input (`Tap`, `TypeText`, `PressKey`, `Scroll`, `Drag`), and screen recordings (`StartRecording`, `StopRecording`) |
+| `chrome` | Opening a URL in the browser's first tab (`OpenURL`), screenshots, mouse and keyboard input (`Tap`, `TypeText`, `PressKey`, `Scroll`, `Drag`), and screen recordings (`StartRecording`, `StopRecording`) |
 
 Close iOS and Android clients with `Close`. Control connections reconnect with
 bounded backoff. Requests in flight fail when their connection drops; callers

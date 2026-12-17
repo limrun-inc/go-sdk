@@ -94,7 +94,7 @@ func (r *WindowsInstanceService) CreateClientWithCredentials(apiURL, token strin
 }
 
 // ChromeClient drives the screen of a running Chrome instance, records it and
-// opens URLs in its active tab.
+// opens URLs in the browser's first tab.
 type ChromeClient = chrome.Client
 
 // CreateClient connects to a running Chrome instance.

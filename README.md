@@ -404,7 +404,7 @@ err = client.ChromeInstances.Delete(ctx, chrome.Metadata.ID)
 ```
 
 `ChromeInstances.CreateClient` returns a client from the `chrome` package that
-opens a URL in the browser's active tab, takes screenshots, clicks, types,
+opens a URL in the browser's first tab, takes screenshots, clicks, types,
 presses keys, scrolls and drags on the browser's screen, and records it:
 
 ```go
@@ -413,7 +413,7 @@ if err != nil {
 	panic(err)
 }
 defer browser.Close()
-if err := browser.OpenURL(ctx, "https://example.com"); err != nil {
+if err := browser.OpenURL(ctx, "https://example.com", nil); err != nil {
 	panic(err)
 }
 jpeg, err := browser.Screenshot(ctx)

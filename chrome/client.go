@@ -1,6 +1,6 @@
 // Package chrome works inside a running Chrome instance: it takes screenshots,
 // drives the browser's screen with the mouse and keyboard, records the screen,
-// and opens a URL in the active tab.
+// and opens a URL in the browser's first tab.
 //
 // Screen commands go over the instance's signaling WebSocket, as on Windows,
 // which NewClient opens and keeps open, reconnecting when it drops. Close it

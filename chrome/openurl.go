@@ -13,16 +13,27 @@ import (
 	"github.com/limrun-inc/go-sdk/internal/proxy"
 )
 
-// openURLTimeout bounds OpenURL when ctx allows longer. The browser answers a
-// navigation once the page's response arrives, so a slow site uses most of it.
-const openURLTimeout = 60 * time.Second
+// OpenURLOptions configures OpenURL.
+type OpenURLOptions struct {
+	// Timeout bounds the wait for the browser to take the URL. It defaults to
+	// thirty seconds; ctx still cancels sooner.
+	Timeout time.Duration
+}
 
-// OpenURL loads rawURL in the browser's active tab, the first tab the browser
-// lists, and brings that tab to the front. It returns once the page's response
-// arrives, before the page finishes loading, and fails with the browser's
-// reason, such as net::ERR_NAME_NOT_RESOLVED, when the navigation fails.
-func (c *Client) OpenURL(ctx context.Context, rawURL string) error {
-	ctx, cancel := context.WithTimeout(ctx, openURLTimeout)
+// OpenURL loads rawURL in the browser's first tab and brings that tab to the
+// front, or opens a tab with it when the browser has none. It returns once the
+// browser has the page's response, before the page finishes loading, and fails
+// with the browser's reason, such as net::ERR_NAME_NOT_RESOLVED, when the URL
+// cannot load.
+func (c *Client) OpenURL(ctx context.Context, rawURL string, opts *OpenURLOptions) error {
+	if rawURL == "" {
+		return errors.New("url must not be empty")
+	}
+	timeout := 30 * time.Second
+	if opts != nil && opts.Timeout > 0 {
+		timeout = opts.Timeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	conn, err := c.dialDevTools(ctx)
 	if err != nil {
@@ -56,10 +67,7 @@ func openURL(dt *devTools, rawURL string) error {
 		}
 	}
 	if tab == "" {
-		return errors.New("the browser has no open tab")
-	}
-	if err := dt.call("", "Target.activateTarget", map[string]string{"targetId": tab}, nil); err != nil {
-		return err
+		return dt.call("", "Target.createTarget", map[string]string{"url": rawURL}, nil)
 	}
 	var attached struct {
 		SessionID string `json:"sessionId"`
@@ -74,9 +82,10 @@ func openURL(dt *devTools, rawURL string) error {
 		return err
 	}
 	if navigated.ErrorText != "" {
-		return fmt.Errorf("opening %s: %s", rawURL, navigated.ErrorText)
+		return fmt.Errorf("Chrome could not open %s: %s", rawURL, navigated.ErrorText)
 	}
-	return nil
+	// Only a tab that took the URL comes to the front.
+	return dt.call("", "Target.activateTarget", map[string]string{"targetId": tab}, nil)
 }
 
 // dialDevTools connects to the instance's DevTools relay, which takes the
