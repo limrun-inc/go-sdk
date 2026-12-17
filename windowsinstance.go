@@ -548,6 +548,21 @@ type WindowsInstanceSpecProxy struct {
 	ID string `json:"id" api:"required"`
 	// The proxy's name when the instance was created.
 	Name string `json:"name" api:"required"`
-	// The proxy's domains when the instance was created.
+	// The proxy's domains when the instance was created. A proxy that takes all
+	// traffic has the single entry `*`.
 	Domains []string `json:"domains" api:"required"`
+	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
+	JSON struct {
+		ID          respjson.Field
+		Name        respjson.Field
+		Domains     respjson.Field
+		ExtraFields map[string]respjson.Field
+		raw         string
+	} `json:"-"`
+}
+
+// Returns the unmodified JSON received from the API
+func (r WindowsInstanceSpecProxy) RawJSON() string { return r.JSON.raw }
+func (r *WindowsInstanceSpecProxy) UnmarshalJSON(data []byte) error {
+	return apijson.UnmarshalRoot(data, r)
 }

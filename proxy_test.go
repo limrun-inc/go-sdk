@@ -346,3 +346,45 @@ func TestAndroidAndWindowsAskForProxiesLikeTheOtherPlatforms(t *testing.T) {
 		t.Errorf("a country on a proxy of your own was sent: %v, %v", err, bodies)
 	}
 }
+
+// A Windows instance read back reports the proxy it was created with: a proxy
+// of your own with its ID and domains, or the residential proxy and its country.
+func TestAWindowsInstanceReportsItsProxy(t *testing.T) {
+	spec := `"proxy":{"id":"proxy_1","name":"mine","domains":["example.com","*.example.org"]}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		one := `{"metadata":{"id":"windows_1","createdAt":"2026-12-01T10:00:00Z","organizationId":"org_1"},` +
+			`"spec":{"inactivityTimeout":"3m","region":"eu",` + spec + `},"status":{"state":"ready","token":"t"}}`
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/windows_instances") {
+			one = "[" + one + "]"
+		}
+		_, _ = io.WriteString(w, one)
+	}))
+	t.Cleanup(server.Close)
+	client := limrun.NewClient(option.WithAPIKey("org-key"), option.WithBaseURL(server.URL))
+	ctx := context.Background()
+
+	got, err := client.WindowsInstances.Get(ctx, "windows_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := got.Spec.Proxy; p.ID != "proxy_1" || p.Name != "mine" || strings.Join(p.Domains, ",") != "example.com,*.example.org" || got.Spec.ResidentialProxy {
+		t.Errorf("get reported %s", got.Spec.RawJSON())
+	}
+	listed, err := client.WindowsInstances.List(ctx, limrun.WindowsInstanceListParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Items) != 1 || listed.Items[0].Spec.Proxy.Name != "mine" {
+		t.Errorf("list reported %+v", listed.Items)
+	}
+
+	spec = `"residentialProxy":true,"proxyCountry":"DE"`
+	got, err = client.WindowsInstances.Get(ctx, "windows_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Spec.ResidentialProxy || got.Spec.ProxyCountry != "DE" || got.Spec.JSON.Proxy.Valid() {
+		t.Errorf("get reported %s", got.Spec.RawJSON())
+	}
+}
