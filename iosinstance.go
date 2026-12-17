@@ -41,6 +41,9 @@ func NewIosInstanceService(opts ...option.RequestOption) (r IosInstanceService) 
 
 // Create an iOS instance
 func (r *IosInstanceService) New(ctx context.Context, params IosInstanceNewParams, opts ...option.RequestOption) (res *IosInstance, err error) {
+	if params.Spec.ProxyCountry.Valid() && !params.Spec.ResidentialProxy {
+		return nil, errors.New("Spec.ProxyCountry applies to Spec.ResidentialProxy only")
+	}
 	if params.Spec.ResidentialProxy {
 		if params.Spec.Proxy.Valid() || params.Spec.Tunnel.Valid() {
 			return nil, errors.New("Spec.ResidentialProxy cannot be combined with Spec.Proxy or Spec.Tunnel")
@@ -48,6 +51,14 @@ func (r *IosInstanceService) New(ctx context.Context, params IosInstanceNewParam
 		// An API that predates the residential proxy would ignore a new field and start a
 		// simulator that connects directly. It refuses this value, which is no valid proxy name.
 		params.Spec.Proxy = param.NewOpt(residentialProxy)
+		// The country rides in the same value, for the same reason: an API that predates
+		// countries would ignore a field and exit somewhere else.
+		if params.Spec.ProxyCountry.Valid() {
+			if !proxyCountry.MatchString(params.Spec.ProxyCountry.Value) {
+				return nil, errors.New("Spec.ProxyCountry is an uppercase two-letter country code, such as DE")
+			}
+			params.Spec.Proxy = param.NewOpt(residentialProxy + "/" + params.Spec.ProxyCountry.Value)
+		}
 	}
 	opts = slices.Concat(r.Options, opts)
 	path := "v1/ios_instances"
@@ -166,6 +177,10 @@ type IosInstanceSpec struct {
 	// The simulator's system proxy points at the residential proxy Limrun runs. It
 	// then reports no Proxy: that proxy is not one of the organization's.
 	ResidentialProxy bool `json:"residentialProxy"`
+	// The country the residential proxy exits in for this instance: the one its
+	// create named, or the one chosen for the site it runs on. Empty on any other
+	// instance, before the instance is placed, and where no choice is offered.
+	ProxyCountry string `json:"proxyCountry"`
 
 	// After how many minutes of inactivity should the instance be terminated. The
 	// timer starts once the instance becomes ready. Example values 1m, 10m, 3h.
@@ -183,6 +198,7 @@ type IosInstanceSpec struct {
 		Tunnel           respjson.Field
 		Proxy            respjson.Field
 		ResidentialProxy respjson.Field
+		ProxyCountry     respjson.Field
 
 		InactivityTimeout respjson.Field
 		Region            respjson.Field
@@ -386,6 +402,12 @@ type IosInstanceNewParamsSpec struct {
 	// combined with Proxy or Tunnel. New sends it as the proxy value an older API
 	// refuses.
 	ResidentialProxy bool `json:"-"`
+	// ProxyCountry is the country the residential proxy exits in, as an uppercase
+	// ISO 3166-1 alpha-2 code such as "DE". Only with ResidentialProxy. Leave it
+	// out for the country closest to the hardware the instance is placed on. A
+	// country that is not offered there is refused, never replaced by another; the
+	// instance reports the effective one in Spec.ProxyCountry.
+	ProxyCountry param.Opt[string] `json:"-"`
 	// HTTP headers the instance adds, next to `Limrun-Instance-Id`, to every
 	// inspected request it sends through a tunnel, so a service behind one shared
 	// tunnel can tell instances apart. The network capture shows them, so do not put

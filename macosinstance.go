@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"time"
 
@@ -42,8 +43,13 @@ func NewMacosInstanceService(opts ...option.RequestOption) (r MacosInstanceServi
 // residential proxy Limrun runs.
 const residentialProxy = "limrun/residential"
 
+var proxyCountry = regexp.MustCompile(`^[A-Z]{2}$`)
+
 // Create a macOS instance
 func (r *MacosInstanceService) New(ctx context.Context, params MacosInstanceNewParams, opts ...option.RequestOption) (res *MacosInstance, err error) {
+	if params.Spec.ProxyCountry.Valid() && !params.Spec.ResidentialProxy {
+		return nil, errors.New("Spec.ProxyCountry applies to Spec.ResidentialProxy only")
+	}
 	if params.Spec.ResidentialProxy {
 		if params.Spec.Proxy.Valid() || params.Spec.Tunnel.Valid() {
 			return nil, errors.New("Spec.ResidentialProxy cannot be combined with Spec.Proxy or Spec.Tunnel")
@@ -51,6 +57,14 @@ func (r *MacosInstanceService) New(ctx context.Context, params MacosInstanceNewP
 		// An API that predates the residential proxy would ignore a new field and start a
 		// Mac that connects directly. It refuses this value, which is no valid proxy name.
 		params.Spec.Proxy = param.NewOpt(residentialProxy)
+		// The country rides in the same value, for the same reason: an API that predates
+		// countries would ignore a field and exit somewhere else.
+		if params.Spec.ProxyCountry.Valid() {
+			if !proxyCountry.MatchString(params.Spec.ProxyCountry.Value) {
+				return nil, errors.New("Spec.ProxyCountry is an uppercase two-letter country code, such as DE")
+			}
+			params.Spec.Proxy = param.NewOpt(residentialProxy + "/" + params.Spec.ProxyCountry.Value)
+		}
 	}
 	if params.Spec.Egress != nil && params.Spec.Egress.Headers != nil {
 		return r.newWithEgressHeaders(ctx, params, opts...)
@@ -193,6 +207,10 @@ type MacosInstanceSpec struct {
 	// The instance sends its traffic through the residential proxy Limrun runs. It
 	// then reports no Proxy: that proxy is not one of the organization's.
 	ResidentialProxy bool `json:"residentialProxy"`
+	// The country the residential proxy exits in for this instance: the one its
+	// create named, or the one chosen for the site it runs on. Empty on any other
+	// instance, before the instance is placed, and where no choice is offered.
+	ProxyCountry string `json:"proxyCountry"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
 		Role respjson.Field
@@ -203,6 +221,7 @@ type MacosInstanceSpec struct {
 		Tunnel            respjson.Field
 		Proxy             respjson.Field
 		ResidentialProxy  respjson.Field
+		ProxyCountry      respjson.Field
 		ExtraFields       map[string]respjson.Field
 		raw               string
 	} `json:"-"`
@@ -403,6 +422,12 @@ type MacosInstanceNewParamsSpec struct {
 	// organization; elsewhere the create is refused. It cannot be combined with
 	// Proxy or Tunnel. New sends it as the proxy value an older API refuses.
 	ResidentialProxy bool `json:"-"`
+	// ProxyCountry is the country the residential proxy exits in, as an uppercase
+	// ISO 3166-1 alpha-2 code such as "DE". Only with ResidentialProxy. Leave it
+	// out for the country closest to the hardware the instance is placed on. A
+	// country that is not offered there is refused, never replaced by another; the
+	// instance reports the effective one in Spec.ProxyCountry.
+	ProxyCountry param.Opt[string] `json:"-"`
 	// HTTP headers the instance adds, next to `Limrun-Instance-Id`, to every
 	// inspected request it sends through a tunnel, so a service behind one shared
 	// tunnel can tell instances apart. The network capture shows them, so do not put

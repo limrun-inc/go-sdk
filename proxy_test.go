@@ -255,3 +255,56 @@ func TestAnIOSSimulatorAsksForTheResidentialProxyAsAProxyValue(t *testing.T) {
 		t.Errorf("a refused create reached the API: %v", bodies)
 	}
 }
+
+// The exit country rides in the same proxy value on macOS and iOS, and is
+// refused before any request where it would do nothing.
+func TestTheResidentialProxysCountryRidesInTheProxyValue(t *testing.T) {
+	var bodies []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, strings.TrimSpace(string(body)))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"metadata":{"id":"i_1","createdAt":"2026-12-01T10:00:00Z","organizationId":"org_1"},`+
+			`"spec":{"inactivityTimeout":"3m","region":"eu","residentialProxy":true,"proxyCountry":"DE"},"status":{"state":"ready","token":"t"}}`)
+	}))
+	t.Cleanup(server.Close)
+	client := limrun.NewClient(option.WithAPIKey("org-key"), option.WithBaseURL(server.URL))
+	ctx := context.Background()
+
+	mac, err := client.MacosInstances.New(ctx, limrun.MacosInstanceNewParams{Spec: limrun.MacosInstanceNewParamsSpec{ResidentialProxy: true, ProxyCountry: limrun.String("DE")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	simulator, err := client.IosInstances.New(ctx, limrun.IosInstanceNewParams{Spec: limrun.IosInstanceNewParamsSpec{ResidentialProxy: true, ProxyCountry: limrun.String("DE")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"spec":{"proxy":"limrun/residential/DE"}}`
+	if len(bodies) != 2 || bodies[0] != want || bodies[1] != want {
+		t.Errorf("creates sent %v, want %s twice", bodies, want)
+	}
+	if mac.Spec.ProxyCountry != "DE" || simulator.Spec.ProxyCountry != "DE" {
+		t.Errorf("reported countries %q and %q, want DE", mac.Spec.ProxyCountry, simulator.Spec.ProxyCountry)
+	}
+	for name, create := range map[string]func() error{
+		"a proxy of your own on macOS": func() error {
+			_, err := client.MacosInstances.New(ctx, limrun.MacosInstanceNewParams{Spec: limrun.MacosInstanceNewParamsSpec{Proxy: limrun.String("mine"), ProxyCountry: limrun.String("DE")}})
+			return err
+		},
+		"no proxy on iOS": func() error {
+			_, err := client.IosInstances.New(ctx, limrun.IosInstanceNewParams{Spec: limrun.IosInstanceNewParamsSpec{ProxyCountry: limrun.String("DE")}})
+			return err
+		},
+		"a lowercase code": func() error {
+			_, err := client.IosInstances.New(ctx, limrun.IosInstanceNewParams{Spec: limrun.IosInstanceNewParamsSpec{ResidentialProxy: true, ProxyCountry: limrun.String("de")}})
+			return err
+		},
+	} {
+		if err := create(); err == nil {
+			t.Errorf("%s: the create was sent", name)
+		}
+	}
+	if len(bodies) != 2 {
+		t.Errorf("a refused create reached the API: %v", bodies)
+	}
+}
