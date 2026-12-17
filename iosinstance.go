@@ -41,24 +41,8 @@ func NewIosInstanceService(opts ...option.RequestOption) (r IosInstanceService) 
 
 // Create an iOS instance
 func (r *IosInstanceService) New(ctx context.Context, params IosInstanceNewParams, opts ...option.RequestOption) (res *IosInstance, err error) {
-	if params.Spec.ProxyCountry.Valid() && !params.Spec.ResidentialProxy {
-		return nil, errors.New("Spec.ProxyCountry applies to Spec.ResidentialProxy only")
-	}
-	if params.Spec.ResidentialProxy {
-		if params.Spec.Proxy.Valid() || params.Spec.Tunnel.Valid() {
-			return nil, errors.New("Spec.ResidentialProxy cannot be combined with Spec.Proxy or Spec.Tunnel")
-		}
-		// An API that predates the residential proxy would ignore a new field and start a
-		// simulator that connects directly. It refuses this value, which is no valid proxy name.
-		params.Spec.Proxy = param.NewOpt(residentialProxy)
-		// The country rides in the same value, for the same reason: an API that predates
-		// countries would ignore a field and exit somewhere else.
-		if params.Spec.ProxyCountry.Valid() {
-			if !proxyCountry.MatchString(params.Spec.ProxyCountry.Value) {
-				return nil, errors.New("Spec.ProxyCountry is an uppercase two-letter country code, such as DE")
-			}
-			params.Spec.Proxy = param.NewOpt(residentialProxy + "/" + params.Spec.ProxyCountry.Value)
-		}
+	if params.Spec.Proxy, err = residentialProxyRequest(params.Spec.ResidentialProxy, params.Spec.Proxy, params.Spec.Tunnel, params.Spec.ProxyCountry); err != nil {
+		return nil, err
 	}
 	opts = slices.Concat(r.Options, opts)
 	path := "v1/ios_instances"
