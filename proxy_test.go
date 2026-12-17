@@ -309,9 +309,9 @@ func TestTheResidentialProxysCountryRidesInTheProxyValue(t *testing.T) {
 	}
 }
 
-// An Android create asks for the residential proxy and its country the same way
-// as macOS and iOS.
-func TestAndroidAsksForTheResidentialProxyLikeTheOtherPlatforms(t *testing.T) {
+// Android and Windows creates ask for the residential proxy and its country
+// the same way as macOS and iOS, and Windows names a proxy of your own.
+func TestAndroidAndWindowsAskForProxiesLikeTheOtherPlatforms(t *testing.T) {
 	var bodies []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -328,13 +328,63 @@ func TestAndroidAsksForTheResidentialProxyLikeTheOtherPlatforms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{`{"spec":{"proxy":"limrun/residential/DE"}}`}; strings.Join(bodies, "|") != strings.Join(want, "|") {
+	windows, err := client.WindowsInstances.New(ctx, limrun.WindowsInstanceNewParams{Spec: limrun.WindowsInstanceNewParamsSpec{ResidentialProxy: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.WindowsInstances.New(ctx, limrun.WindowsInstanceNewParams{Spec: limrun.WindowsInstanceNewParamsSpec{Proxy: limrun.String("mine")}}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{`{"spec":{"proxy":"limrun/residential/DE"}}`, `{"spec":{"proxy":"limrun/residential"}}`, `{"spec":{"proxy":"mine"}}`}
+	if strings.Join(bodies, "|") != strings.Join(want, "|") {
 		t.Errorf("creates sent %v, want %v", bodies, want)
 	}
-	if !android.Spec.ResidentialProxy || android.Spec.ProxyCountry != "DE" {
-		t.Errorf("reported %s", android.Spec.RawJSON())
+	if !android.Spec.ResidentialProxy || android.Spec.ProxyCountry != "DE" || windows.Spec.ProxyCountry != "DE" {
+		t.Errorf("reported %s and %s", android.Spec.RawJSON(), windows.Spec.RawJSON())
 	}
-	if _, err := client.AndroidInstances.New(ctx, limrun.AndroidInstanceNewParams{Spec: limrun.AndroidInstanceNewParamsSpec{Proxy: limrun.String("mine"), ProxyCountry: limrun.String("DE")}}); err == nil || len(bodies) != 1 {
+	if _, err := client.WindowsInstances.New(ctx, limrun.WindowsInstanceNewParams{Spec: limrun.WindowsInstanceNewParamsSpec{Proxy: limrun.String("mine"), ProxyCountry: limrun.String("DE")}}); err == nil || len(bodies) != 3 {
 		t.Errorf("a country on a proxy of your own was sent: %v, %v", err, bodies)
+	}
+}
+
+// A Windows instance read back reports the proxy it was created with: a proxy
+// of your own with its ID and domains, or the residential proxy and its country.
+func TestAWindowsInstanceReportsItsProxy(t *testing.T) {
+	spec := `"proxy":{"id":"proxy_1","name":"mine","domains":["example.com","*.example.org"]}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		one := `{"metadata":{"id":"windows_1","createdAt":"2026-12-01T10:00:00Z","organizationId":"org_1"},` +
+			`"spec":{"inactivityTimeout":"3m","region":"eu",` + spec + `},"status":{"state":"ready","token":"t"}}`
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/windows_instances") {
+			one = "[" + one + "]"
+		}
+		_, _ = io.WriteString(w, one)
+	}))
+	t.Cleanup(server.Close)
+	client := limrun.NewClient(option.WithAPIKey("org-key"), option.WithBaseURL(server.URL))
+	ctx := context.Background()
+
+	got, err := client.WindowsInstances.Get(ctx, "windows_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := got.Spec.Proxy; p.ID != "proxy_1" || p.Name != "mine" || strings.Join(p.Domains, ",") != "example.com,*.example.org" || got.Spec.ResidentialProxy {
+		t.Errorf("get reported %s", got.Spec.RawJSON())
+	}
+	listed, err := client.WindowsInstances.List(ctx, limrun.WindowsInstanceListParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Items) != 1 || listed.Items[0].Spec.Proxy.Name != "mine" {
+		t.Errorf("list reported %+v", listed.Items)
+	}
+
+	spec = `"residentialProxy":true,"proxyCountry":"DE"`
+	got, err = client.WindowsInstances.Get(ctx, "windows_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Spec.ResidentialProxy || got.Spec.ProxyCountry != "DE" || got.Spec.JSON.Proxy.Valid() {
+		t.Errorf("get reported %s", got.Spec.RawJSON())
 	}
 }
