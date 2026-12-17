@@ -308,3 +308,41 @@ func TestTheResidentialProxysCountryRidesInTheProxyValue(t *testing.T) {
 		t.Errorf("a refused create reached the API: %v", bodies)
 	}
 }
+
+// Android and Windows creates ask for the residential proxy and its country
+// the same way as macOS and iOS, and Windows names a proxy of your own.
+func TestAndroidAndWindowsAskForProxiesLikeTheOtherPlatforms(t *testing.T) {
+	var bodies []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, strings.TrimSpace(string(body)))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"metadata":{"id":"i_1","createdAt":"2026-12-01T10:00:00Z","organizationId":"org_1"},`+
+			`"spec":{"inactivityTimeout":"3m","region":"eu","residentialProxy":true,"proxyCountry":"DE"},"status":{"state":"ready","token":"t"}}`)
+	}))
+	t.Cleanup(server.Close)
+	client := limrun.NewClient(option.WithAPIKey("org-key"), option.WithBaseURL(server.URL))
+	ctx := context.Background()
+
+	android, err := client.AndroidInstances.New(ctx, limrun.AndroidInstanceNewParams{Spec: limrun.AndroidInstanceNewParamsSpec{ResidentialProxy: true, ProxyCountry: limrun.String("DE")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	windows, err := client.WindowsInstances.New(ctx, limrun.WindowsInstanceNewParams{Spec: limrun.WindowsInstanceNewParamsSpec{ResidentialProxy: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.WindowsInstances.New(ctx, limrun.WindowsInstanceNewParams{Spec: limrun.WindowsInstanceNewParamsSpec{Proxy: limrun.String("mine")}}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{`{"spec":{"proxy":"limrun/residential/DE"}}`, `{"spec":{"proxy":"limrun/residential"}}`, `{"spec":{"proxy":"mine"}}`}
+	if strings.Join(bodies, "|") != strings.Join(want, "|") {
+		t.Errorf("creates sent %v, want %v", bodies, want)
+	}
+	if !android.Spec.ResidentialProxy || android.Spec.ProxyCountry != "DE" || windows.Spec.ProxyCountry != "DE" {
+		t.Errorf("reported %s and %s", android.Spec.RawJSON(), windows.Spec.RawJSON())
+	}
+	if _, err := client.WindowsInstances.New(ctx, limrun.WindowsInstanceNewParams{Spec: limrun.WindowsInstanceNewParamsSpec{Proxy: limrun.String("mine"), ProxyCountry: limrun.String("DE")}}); err == nil || len(bodies) != 3 {
+		t.Errorf("a country on a proxy of your own was sent: %v, %v", err, bodies)
+	}
+}

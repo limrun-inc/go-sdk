@@ -41,6 +41,9 @@ func NewAndroidInstanceService(opts ...option.RequestOption) (r AndroidInstanceS
 
 // Create an Android instance
 func (r *AndroidInstanceService) New(ctx context.Context, params AndroidInstanceNewParams, opts ...option.RequestOption) (res *AndroidInstance, err error) {
+	if params.Spec.Proxy, err = residentialProxyRequest(params.Spec.ResidentialProxy, params.Spec.Proxy, params.Spec.Tunnel, params.Spec.ProxyCountry); err != nil {
+		return nil, err
+	}
 	opts = slices.Concat(r.Options, opts)
 	path := "v1/android_instances"
 	err = requestconfig.ExecuteNewRequest(ctx, http.MethodPost, path, params, &res, opts...)
@@ -155,6 +158,13 @@ type AndroidInstanceSpec struct {
 	// The proxy the instance named at create, as recorded then. The instance sends
 	// these domains through this proxy for its whole life.
 	Proxy AndroidInstanceSpecProxy `json:"proxy"`
+	// The instance sends its traffic through the residential proxy Limrun runs. It
+	// then reports no Proxy: that proxy is not one of the organization's.
+	ResidentialProxy bool `json:"residentialProxy"`
+	// The country the residential proxy exits in for this instance: the one its
+	// create named, or the one chosen for the site it runs on. Empty on any other
+	// instance, before the instance is placed, and where no choice is offered.
+	ProxyCountry string `json:"proxyCountry"`
 
 	// After how many minutes of inactivity should the instance be terminated. The
 	// timer starts once the instance becomes ready. Example values 1m, 10m, 3h.
@@ -168,9 +178,11 @@ type AndroidInstanceSpec struct {
 	HardTimeout string `json:"hardTimeout" format:"duration"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
-		Role   respjson.Field
-		Tunnel respjson.Field
-		Proxy  respjson.Field
+		Role             respjson.Field
+		Tunnel           respjson.Field
+		Proxy            respjson.Field
+		ResidentialProxy respjson.Field
+		ProxyCountry     respjson.Field
 
 		InactivityTimeout respjson.Field
 		Region            respjson.Field
@@ -360,6 +372,21 @@ type AndroidInstanceNewParamsSpec struct {
 	// takes all traffic is refused: only a macOS instance can use one.
 	// An instance takes a tunnel or a proxy, not both.
 	Proxy param.Opt[string] `json:"proxy,omitzero"`
+	// ResidentialProxy sends the instance's traffic through a residential proxy that
+	// Limrun runs, so sites see a residential address instead of a datacenter one.
+	// Every TCP connection it opens to a public IPv4 address goes through it for the
+	// instance's whole life. DNS lookups still leave from Limrun, other UDP is
+	// refused and there is no IPv6. If the proxy cannot carry a connection it fails,
+	// and never falls back to a direct one. Limrun enables this per organization;
+	// elsewhere the create is refused. It cannot be combined with Proxy. New sends
+	// it as the proxy value an older API refuses.
+	ResidentialProxy bool `json:"-"`
+	// ProxyCountry is the country the residential proxy exits in, as an uppercase
+	// ISO 3166-1 alpha-2 code such as "DE". Only with ResidentialProxy. Leave it
+	// out for the country closest to the hardware the instance is placed on. A
+	// country that is not offered there is refused, never replaced by another; the
+	// instance reports the effective one in Spec.ProxyCountry.
+	ProxyCountry param.Opt[string] `json:"-"`
 	// HTTP headers the instance adds, next to `Limrun-Instance-Id`, to every
 	// inspected request it sends through a tunnel, so a service behind one shared
 	// tunnel can tell instances apart. The network capture shows them, so do not put
