@@ -40,6 +40,9 @@ func NewWindowsInstanceService(opts ...option.RequestOption) (r WindowsInstanceS
 
 // Create a Windows instance
 func (r *WindowsInstanceService) New(ctx context.Context, params WindowsInstanceNewParams, opts ...option.RequestOption) (res *WindowsInstance, err error) {
+	if params.Spec.Proxy, err = residentialProxyRequest(params.Spec.ResidentialProxy, params.Spec.Proxy, param.Opt[string]{}, params.Spec.ProxyCountry); err != nil {
+		return nil, err
+	}
 	opts = slices.Concat(r.Options, opts)
 	path := "v1/windows_instances"
 	err = requestconfig.ExecuteNewRequest(ctx, http.MethodPost, path, params, &res, opts...)
@@ -167,6 +170,15 @@ type WindowsInstanceSpec struct {
 	Region            string `json:"region" api:"required"`
 	// Maximum runtime regardless of activity.
 	HardTimeout string `json:"hardTimeout" format:"duration"`
+	// The proxy the instance named at create, as recorded then.
+	Proxy WindowsInstanceSpecProxy `json:"proxy"`
+	// The instance sends its traffic through the residential proxy Limrun runs. It
+	// then reports no Proxy: that proxy is not one of the organization's.
+	ResidentialProxy bool `json:"residentialProxy"`
+	// The country the residential proxy exits in for this instance: the one its
+	// create named, or the one chosen for the site it runs on. Empty on any other
+	// instance, before the instance is placed, and where no choice is offered.
+	ProxyCountry string `json:"proxyCountry"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
 		Role respjson.Field
@@ -174,6 +186,9 @@ type WindowsInstanceSpec struct {
 		InactivityTimeout respjson.Field
 		Region            respjson.Field
 		HardTimeout       respjson.Field
+		Proxy             respjson.Field
+		ResidentialProxy  respjson.Field
+		ProxyCountry      respjson.Field
 		ExtraFields       map[string]respjson.Field
 		raw               string
 	} `json:"-"`
@@ -335,6 +350,27 @@ type WindowsInstanceNewParamsSpec struct {
 	// Omitting this value or passing a non-positive duration uses the organization's
 	// Windows default.
 	InactivityTimeout param.Opt[string] `json:"inactivityTimeout,omitzero" format:"duration"`
+	// Names one of the organization's proxies, created in the console (Network) or
+	// with `client.Proxies.New`. The instance sends the proxy's domains through it
+	// for its whole life, or everything through a proxy that takes all traffic. A
+	// connection the proxy should carry fails if it cannot, and never connects
+	// directly. Domains added later apply to new instances only.
+	Proxy param.Opt[string] `json:"proxy,omitzero"`
+	// ResidentialProxy sends the instance's traffic through a residential proxy that
+	// Limrun runs, so sites see a residential address instead of a datacenter one.
+	// Every TCP connection it opens to a public IPv4 address goes through it for the
+	// instance's whole life. DNS lookups still leave from Limrun, other UDP is
+	// refused and there is no IPv6. If the proxy cannot carry a connection it fails,
+	// and never falls back to a direct one. Limrun enables this per organization;
+	// elsewhere the create is refused. It cannot be combined with Proxy. New sends
+	// it as the proxy value an older API refuses.
+	ResidentialProxy bool `json:"-"`
+	// ProxyCountry is the country the residential proxy exits in, as an uppercase
+	// ISO 3166-1 alpha-2 code such as "DE". Only with ResidentialProxy. Leave it
+	// out for the country closest to the hardware the instance is placed on. A
+	// country that is not offered there is refused, never replaced by another; the
+	// instance reports the effective one in Spec.ProxyCountry.
+	ProxyCountry param.Opt[string] `json:"-"`
 	// Where the instance will be created: a region name, a region group name, or a
 	// pipe-separated, ordered list of regions, each tried first in that order. If not
 	// given, the region is decided based on scheduling clues (client IP) and
@@ -504,4 +540,14 @@ func (r *WindowsInstanceService) ListRecordings(ctx context.Context, id string, 
 	opts = append(opts, option.WithQuery("kind", string(session.Recording)))
 	err = requestconfig.ExecuteNewRequest(ctx, http.MethodGet, "v1/windows_instances/"+url.PathEscape(id)+"/session_artifacts", nil, &res, slices.Concat(r.Options, opts)...)
 	return
+}
+
+// The proxy a Windows instance named at create, as recorded then.
+type WindowsInstanceSpecProxy struct {
+	// The proxy's ID. A proxy made again under the same name is another proxy.
+	ID string `json:"id" api:"required"`
+	// The proxy's name when the instance was created.
+	Name string `json:"name" api:"required"`
+	// The proxy's domains when the instance was created.
+	Domains []string `json:"domains" api:"required"`
 }

@@ -309,9 +309,9 @@ func TestTheResidentialProxysCountryRidesInTheProxyValue(t *testing.T) {
 	}
 }
 
-// An Android create asks for the residential proxy and its country the same way
-// as macOS and iOS.
-func TestAndroidAsksForTheResidentialProxyLikeTheOtherPlatforms(t *testing.T) {
+// Android and Windows creates ask for the residential proxy and its country
+// the same way as macOS and iOS, and Windows names a proxy of your own.
+func TestAndroidAndWindowsAskForProxiesLikeTheOtherPlatforms(t *testing.T) {
 	var bodies []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -328,13 +328,21 @@ func TestAndroidAsksForTheResidentialProxyLikeTheOtherPlatforms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{`{"spec":{"proxy":"limrun/residential/DE"}}`}; strings.Join(bodies, "|") != strings.Join(want, "|") {
+	windows, err := client.WindowsInstances.New(ctx, limrun.WindowsInstanceNewParams{Spec: limrun.WindowsInstanceNewParamsSpec{ResidentialProxy: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.WindowsInstances.New(ctx, limrun.WindowsInstanceNewParams{Spec: limrun.WindowsInstanceNewParamsSpec{Proxy: limrun.String("mine")}}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{`{"spec":{"proxy":"limrun/residential/DE"}}`, `{"spec":{"proxy":"limrun/residential"}}`, `{"spec":{"proxy":"mine"}}`}
+	if strings.Join(bodies, "|") != strings.Join(want, "|") {
 		t.Errorf("creates sent %v, want %v", bodies, want)
 	}
-	if !android.Spec.ResidentialProxy || android.Spec.ProxyCountry != "DE" {
-		t.Errorf("reported %s", android.Spec.RawJSON())
+	if !android.Spec.ResidentialProxy || android.Spec.ProxyCountry != "DE" || windows.Spec.ProxyCountry != "DE" {
+		t.Errorf("reported %s and %s", android.Spec.RawJSON(), windows.Spec.RawJSON())
 	}
-	if _, err := client.AndroidInstances.New(ctx, limrun.AndroidInstanceNewParams{Spec: limrun.AndroidInstanceNewParamsSpec{Proxy: limrun.String("mine"), ProxyCountry: limrun.String("DE")}}); err == nil || len(bodies) != 1 {
+	if _, err := client.WindowsInstances.New(ctx, limrun.WindowsInstanceNewParams{Spec: limrun.WindowsInstanceNewParamsSpec{Proxy: limrun.String("mine"), ProxyCountry: limrun.String("DE")}}); err == nil || len(bodies) != 3 {
 		t.Errorf("a country on a proxy of your own was sent: %v, %v", err, bodies)
 	}
 }

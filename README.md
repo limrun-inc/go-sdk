@@ -454,8 +454,8 @@ What that covers on a Mac:
 
 ### Send an instance's traffic through a residential proxy that Limrun runs
 
-Without a provider of your own, a macOS instance, an iOS simulator or an Android instance can
-use Limrun's, for organizations it is enabled for. A Mac sends all its traffic through it:
+Without a provider of your own, an instance on any platform can use
+Limrun's, for organizations it is enabled for. A Mac sends all its traffic through it:
 
 ```go
 mac, err := client.MacosInstances.New(ctx, limrun.MacosInstanceNewParams{
@@ -468,7 +468,7 @@ UDP other than DNS is dropped, DNS lookups still leave from Limrun, and the Mac 
 the proxy cannot carry a connection, it fails: nothing falls back to a direct connection. It
 cannot be combined with `Proxy` or `Tunnel`, and the instance reports `Spec.ResidentialProxy`.
 
-`ProxyCountry` names the country it exits in, on macOS, iOS and Android:
+`ProxyCountry` names the country it exits in, on every platform:
 
 ```go
 Spec: limrun.MacosInstanceNewParamsSpec{ResidentialProxy: true, ProxyCountry: limrun.String("DE")},
@@ -492,9 +492,10 @@ request fails instead of connecting directly when the proxy cannot carry it. Tra
 ignores the system proxy, such as raw sockets, UDP and an app that sets its own proxy
 configuration, is not carried.
 
-An Android instance takes it too, as `AndroidInstanceNewParamsSpec{ResidentialProxy: true}`. Every
-TCP connection the device opens to a public IPv4 address goes through the proxy; UDP other than
-DNS is refused and there is no IPv6.
+Android and Windows instances take it too, as `ResidentialProxy: true` in their create specs. Every
+TCP connection the device or guest opens to a public IPv4 address goes through the proxy; UDP
+other than DNS does not get out and there is no IPv6. A Windows instance also takes a proxy of
+your own in `Proxy`.
 
 ### Request fields
 
