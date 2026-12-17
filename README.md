@@ -468,6 +468,16 @@ UDP other than DNS is dropped, DNS lookups still leave from Limrun, and the Mac 
 the proxy cannot carry a connection, it fails: nothing falls back to a direct connection. It
 cannot be combined with `Proxy` or `Tunnel`, and the instance reports `Spec.ResidentialProxy`.
 
+`ProxyCountry` names the country it exits in, on macOS and iOS:
+
+```go
+Spec: limrun.MacosInstanceNewParamsSpec{ResidentialProxy: true, ProxyCountry: limrun.String("DE")},
+```
+
+Without it the country closest to the hardware the instance is placed on is chosen. A country
+that is not offered there is refused, never replaced, and the instance reports the effective one
+in `Spec.ProxyCountry`. It does not apply to a proxy of your own.
+
 An iOS simulator takes the same field:
 
 ```go
