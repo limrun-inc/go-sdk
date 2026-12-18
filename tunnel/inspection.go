@@ -119,6 +119,13 @@ func StartInspectionStream(ctx context.Context, remote, tunnelID, token string, 
 	if err != nil {
 		return nil, err
 	}
+	return FollowInspectionEvents(ctx, endpoint, opts), nil
+}
+
+// FollowInspectionEvents follows an inspection event stream at endpoint, which
+// carries its credentials, such as a Chrome instance's network capture. A
+// reconnect resumes after the last event through Last-Event-ID.
+func FollowInspectionEvents(ctx context.Context, endpoint string, opts InspectionStreamOptions) *InspectionStream {
 	ctx, cancel := context.WithCancel(ctx)
 	s := &InspectionStream{cancel: cancel, done: make(chan struct{})}
 	client := opts.HTTPClient
@@ -191,7 +198,7 @@ func StartInspectionStream(ctx context.Context, remote, tunnelID, token string, 
 			}
 		}
 	}()
-	return s, nil
+	return s
 }
 func readNumber(r map[string]json.RawMessage, key string) (float64, error) {
 	var n float64
@@ -356,13 +363,11 @@ func validateComplete(r map[string]json.RawMessage) error {
 	if e != nil {
 		return e
 	}
-	for _, key := range []string{"tunnelId", "selectorId"} {
-		if _, e = readString(extension, key); e != nil {
+	// A Chrome instance's network capture names no tunnel or selector.
+	for _, key := range []string{"tunnelId", "selectorId", "error"} {
+		if _, e = readOptionalString(extension, key); e != nil {
 			return e
 		}
-	}
-	if _, e = readOptionalString(extension, "error"); e != nil {
-		return e
 	}
 	for _, key := range []string{"requestBodyTruncated", "responseBodyTruncated"} {
 		if _, e = readOptionalBool(extension, key, false); e != nil {
