@@ -31,7 +31,8 @@ func TestChromeInstanceRoutes(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Error(err)
 			}
-			if string(body["metadata"]) != `{"name":"u/u1/chrome","labels":{"env":"test"}}` || string(body["spec"]) != `{"inactivityTimeout":"5m","jurisdiction":"eu"}` {
+			if string(body["metadata"]) != `{"name":"u/u1/chrome","labels":{"env":"test"}}` || string(body["spec"]) != `{"inactivityTimeout":"5m","locale":"de-DE","timezone":"Europe/Berlin",`+
+				`"initialAssets":[{"kind":"Extension","source":"AssetName","assetName":"ext.zip"}],"jurisdiction":"eu","screen":{"height":1080,"width":1920}}` {
 				t.Errorf("create body=%v", body)
 			}
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/chrome_instances":
@@ -75,7 +76,14 @@ func TestChromeInstanceRoutes(t *testing.T) {
 		Wait:          limrun.Bool(true),
 		ReuseIfExists: limrun.Bool(true),
 		Metadata:      limrun.ChromeInstanceNewParamsMetadata{Name: limrun.String("u/u1/chrome"), Labels: map[string]string{"env": "test"}},
-		Spec:          limrun.ChromeInstanceNewParamsSpec{InactivityTimeout: limrun.String("5m"), Jurisdiction: "eu"},
+		Spec: limrun.ChromeInstanceNewParamsSpec{
+			InactivityTimeout: limrun.String("5m"),
+			Jurisdiction:      "eu",
+			Locale:            limrun.String("de-DE"),
+			Timezone:          limrun.String("Europe/Berlin"),
+			Screen:            limrun.ChromeInstanceNewParamsSpecScreen{Width: 1920, Height: 1080},
+			InitialAssets:     []limrun.ChromeInstanceNewParamsSpecInitialAsset{{Kind: "Extension", Source: "AssetName", AssetName: limrun.String("ext.zip")}},
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
