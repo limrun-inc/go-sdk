@@ -26,7 +26,7 @@ type FileEntry = guestapi.FileEntry
 
 // guest calls the guest routes macOS and Windows instances serve alike.
 func (c *Client) guest() guestapi.Client {
-	return guestapi.Client{HTTP: c.http, Dialer: c.dialer, Log: c.log, Paths: guestapi.POSIX}
+	return guestapi.Client{HTTP: c.http, Dialer: c.dialer, UserAgent: c.userAgent, Log: c.log, Paths: guestapi.POSIX}
 }
 
 // Sync uploads a local folder into the guest, sending only what changed since

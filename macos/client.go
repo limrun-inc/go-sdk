@@ -98,11 +98,12 @@ type DragOptions struct {
 
 // Client works inside a running macOS instance.
 type Client struct {
-	daemon *build.DaemonClient
-	http   direct.Client
-	dialer *websocket.Dialer
-	log    func(level, message string)
-	signal *control.Client
+	daemon    *build.DaemonClient
+	http      direct.Client
+	dialer    *websocket.Dialer
+	userAgent string
+	log       func(level, message string)
+	signal    *control.Client
 	// restores maps a restore's request ID to its progress callback.
 	restores sync.Map
 	// simulators is the iOS simulators booted in the guest, as signaling reports them.
@@ -127,10 +128,11 @@ func NewClient(apiURL, token string, opts ...build.Option) (*Client, error) {
 		f(&o)
 	}
 	c := &Client{
-		daemon: build.NewDaemonClient(apiURL, token, opts...),
-		http:   direct.Client{URL: apiURL, Token: token, HTTPClient: o.HTTPClient},
-		dialer: o.WebSocketDialer,
-		log:    o.Log,
+		daemon:    build.NewDaemonClient(apiURL, token, opts...),
+		http:      direct.Client{URL: apiURL, Token: token, HTTPClient: o.HTTPClient},
+		dialer:    o.WebSocketDialer,
+		userAgent: o.UserAgent,
+		log:       o.Log,
 	}
 	endpoint, err := control.URL(apiURL, token, "signaling")
 	if err != nil {
@@ -138,6 +140,7 @@ func NewClient(apiURL, token string, opts ...build.Option) (*Client, error) {
 	}
 	c.signal, err = control.New(context.Background(), endpoint, control.Options{
 		Dialer:               o.WebSocketDialer,
+		UserAgent:            o.UserAgent,
 		MaxReconnectAttempts: 6,
 		OnMessage:            c.handleMessage,
 	})
@@ -390,6 +393,9 @@ func (c *Client) StartTunnel(ctx context.Context, opts TunnelOptions) (*tunnel.D
 	}
 	if opts.WebSocketDialer == nil {
 		opts.WebSocketDialer = c.dialer
+	}
+	if opts.UserAgent == "" {
+		opts.UserAgent = c.userAgent
 	}
 	return tunnel.StartDestinationTCP(ctx, remote, c.http.Token, opts)
 }

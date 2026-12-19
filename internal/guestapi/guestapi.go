@@ -124,10 +124,11 @@ type PortForwardOptions struct {
 
 // Client calls an instance's guest routes.
 type Client struct {
-	HTTP   direct.Client
-	Dialer *websocket.Dialer
-	Log    func(level, message string)
-	Paths  Paths
+	HTTP      direct.Client
+	Dialer    *websocket.Dialer
+	UserAgent string
+	Log       func(level, message string)
+	Paths     Paths
 }
 
 // Sync uploads a local folder into the guest, sending only what changed since
@@ -324,6 +325,9 @@ func (c Client) StartPortForward(ctx context.Context, localPort, remotePort int,
 	}
 	if o.WebSocketDialer == nil {
 		o.WebSocketDialer = c.Dialer
+	}
+	if o.UserAgent == "" {
+		o.UserAgent = c.UserAgent
 	}
 	remote, err := PortForwardURL(c.HTTP.URL, remotePort)
 	if err != nil {
