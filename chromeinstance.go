@@ -312,6 +312,12 @@ type ChromeInstanceNewParamsSpec struct {
 	// Omitting this value or passing a non-positive duration uses the organization's
 	// Chrome default.
 	InactivityTimeout param.Opt[string] `json:"inactivityTimeout,omitzero" format:"duration"`
+	// The BCP 47 language tag the browser uses for its interface and asks pages for,
+	// such as de-DE. Omit to keep en-US.
+	Locale param.Opt[string] `json:"locale,omitzero"`
+	// The IANA time zone the browser and its pages run in, such as Europe/Berlin.
+	// Omit to keep UTC.
+	Timezone param.Opt[string] `json:"timezone,omitzero"`
 	// Where the instance will be created: a region name, a region group name, or a
 	// pipe-separated, ordered list of regions, each tried first in that order. If not
 	// given, the region is decided based on scheduling clues (client IP) and
@@ -327,6 +333,10 @@ type ChromeInstanceNewParamsSpec struct {
 	// an explicit location or non-empty ClientIP, routing uses the request's
 	// geolocated coordinates, then the connecting client IP.
 	Clues []ChromeInstanceNewParamsSpecClue `json:"clues,omitzero"`
+	// Extensions the browser loads before the instance turns ready, at most 10. Each
+	// is a zip of an unpacked Manifest V3 extension, the folder that holds
+	// manifest.json. Upload it as an asset, or give a URL to download it from.
+	InitialAssets []ChromeInstanceNewParamsSpecInitialAsset `json:"initialAssets,omitzero"`
 	// Restricts scheduling to regions in the given jurisdiction. Unlike region, this
 	// is a hard constraint: the request never overflows to a region outside the
 	// jurisdiction and fails when no region in the jurisdiction has capacity. A region
@@ -337,6 +347,9 @@ type ChromeInstanceNewParamsSpec struct {
 	Jurisdiction string `json:"jurisdiction,omitzero"`
 	// Inline instance role. Omit for the organization's compatibility default.
 	Role ChromeInstanceNewParamsSpecRole `json:"role,omitzero"`
+	// The size of the browser's screen in pixels. Both sides are even numbers from 320
+	// to 3840. Omit to keep 1280x800.
+	Screen ChromeInstanceNewParamsSpecScreen `json:"screen,omitzero"`
 	paramObj
 }
 
@@ -352,6 +365,52 @@ func init() {
 	apijson.RegisterFieldValidator[ChromeInstanceNewParamsSpec](
 		"jurisdiction", "us", "eu", "as",
 	)
+}
+
+// The properties Kind, Source are required.
+type ChromeInstanceNewParamsSpecInitialAsset struct {
+	// Any of "Extension".
+	Kind string `json:"kind,omitzero" api:"required"`
+	// Any of "URL", "AssetName", "AssetID".
+	Source    string            `json:"source,omitzero" api:"required"`
+	AssetID   param.Opt[string] `json:"assetId,omitzero"`
+	AssetName param.Opt[string] `json:"assetName,omitzero"`
+	URL       param.Opt[string] `json:"url,omitzero"`
+	paramObj
+}
+
+func (r ChromeInstanceNewParamsSpecInitialAsset) MarshalJSON() (data []byte, err error) {
+	type shadow ChromeInstanceNewParamsSpecInitialAsset
+	return param.MarshalObject(r, (*shadow)(&r))
+}
+func (r *ChromeInstanceNewParamsSpecInitialAsset) UnmarshalJSON(data []byte) error {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func init() {
+	apijson.RegisterFieldValidator[ChromeInstanceNewParamsSpecInitialAsset](
+		"kind", "Extension",
+	)
+	apijson.RegisterFieldValidator[ChromeInstanceNewParamsSpecInitialAsset](
+		"source", "URL", "AssetName", "AssetID",
+	)
+}
+
+// The size of the browser's screen in pixels.
+//
+// The properties Height, Width are required.
+type ChromeInstanceNewParamsSpecScreen struct {
+	Height int64 `json:"height" api:"required"`
+	Width  int64 `json:"width" api:"required"`
+	paramObj
+}
+
+func (r ChromeInstanceNewParamsSpecScreen) MarshalJSON() (data []byte, err error) {
+	type shadow ChromeInstanceNewParamsSpecScreen
+	return param.MarshalObject(r, (*shadow)(&r))
+}
+func (r *ChromeInstanceNewParamsSpecScreen) UnmarshalJSON(data []byte) error {
+	return apijson.UnmarshalRoot(data, r)
 }
 
 type ChromeInstanceNewParamsSpecRole struct {
