@@ -581,8 +581,24 @@ func (r ChromeInstanceUpdateParamsSpecRole) MarshalJSON() ([]byte, error) {
 
 // ListRecordings lists the instance's persisted screen recordings, also after
 // it ends, until each expires.
-func (r *ChromeInstanceService) ListRecordings(ctx context.Context, id string, opts ...option.RequestOption) (res []session.Artifact, err error) {
-	opts = append(opts, option.WithQuery("kind", string(session.Recording)))
+func (r *ChromeInstanceService) ListRecordings(ctx context.Context, id string, opts ...option.RequestOption) ([]session.Artifact, error) {
+	return r.listSessionArtifacts(ctx, id, session.Recording, opts...)
+}
+
+// ListAppLogs lists the instance's persisted console captures, each a JSONL
+// file of LogLines, until each expires.
+func (r *ChromeInstanceService) ListAppLogs(ctx context.Context, id string, opts ...option.RequestOption) ([]session.Artifact, error) {
+	return r.listSessionArtifacts(ctx, id, session.AppLog, opts...)
+}
+
+// ListNetworkLogs lists the instance's persisted network captures, each a
+// HAR, until each expires.
+func (r *ChromeInstanceService) ListNetworkLogs(ctx context.Context, id string, opts ...option.RequestOption) ([]session.Artifact, error) {
+	return r.listSessionArtifacts(ctx, id, session.NetworkLog, opts...)
+}
+
+func (r *ChromeInstanceService) listSessionArtifacts(ctx context.Context, id string, kind session.ArtifactKind, opts ...option.RequestOption) (res []session.Artifact, err error) {
+	opts = append(opts, option.WithQuery("kind", string(kind)))
 	err = requestconfig.ExecuteNewRequest(ctx, http.MethodGet, "v1/chrome_instances/"+url.PathEscape(id)+"/session_artifacts", nil, &res, slices.Concat(r.Options, opts)...)
 	return
 }

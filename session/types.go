@@ -49,6 +49,14 @@ type Artifact struct {
 type LogLine struct {
 	TS   float64 `json:"ts"`
 	Line string  `json:"line"`
+	// Level is a Chrome console line's level: log, info, warning, error or debug.
+	Level string `json:"level,omitempty"`
+	// Source is what wrote a Chrome console line: console for a page's console
+	// calls, exception for an uncaught error, or the browser's own source, such
+	// as network or security.
+	Source string `json:"source,omitempty"`
+	// URL is the script or page a Chrome console line came from.
+	URL string `json:"url,omitempty"`
 }
 type Event struct {
 	TS         float64  `json:"ts"`
