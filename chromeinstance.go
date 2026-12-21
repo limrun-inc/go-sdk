@@ -231,6 +231,9 @@ type ChromeInstanceStatus struct {
 	// A control token for this instance. Grants runtime access and reads, but cannot
 	// create, update, or delete instance records.
 	Token string `json:"token"`
+	// The profile save the instance runs when it terminates, under spec.snapshot.key.
+	// Absent until the instance is deleted.
+	Snapshot ChromeInstanceStatusSnapshot `json:"snapshot"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
 		State                respjson.Field
@@ -240,9 +243,26 @@ type ChromeInstanceStatus struct {
 		StreamToken          respjson.Field
 		TerminationReason    respjson.Field
 		Token                respjson.Field
+		Snapshot             respjson.Field
 		ExtraFields          map[string]respjson.Field
 		raw                  string
 	} `json:"-"`
+}
+
+// ChromeInstanceStatusSnapshot is the profile save a Chrome instance runs when it
+// terminates.
+type ChromeInstanceStatusSnapshot struct {
+	// The save requested at termination. Absent until the instance is deleted.
+	Save *ChromeInstanceStatusSnapshotSave `json:"save,omitempty"`
+}
+
+type ChromeInstanceStatusSnapshotSave struct {
+	// Known values: "requested", "quiescing", "archiving", "uploading",
+	// "published", "skipped", "failed", "timed_out". New values may be added over
+	// time.
+	Phase   string `json:"phase"`
+	Reason  string `json:"reason,omitempty"`
+	Message string `json:"message,omitempty"`
 }
 
 // Returns the unmodified JSON received from the API
@@ -350,6 +370,11 @@ type ChromeInstanceNewParamsSpec struct {
 	// The size of the browser's screen in pixels. Both sides are even numbers from 320
 	// to 3840. Omit to keep 1280x800.
 	Screen ChromeInstanceNewParamsSpecScreen `json:"screen,omitzero"`
+	// The browser profile to restore before the instance turns ready, and to save
+	// when it terminates: cookies, site storage, saved logins and preferences. A
+	// profile is an asset of kind ChromeSnapshot, so Role must let the instance read
+	// the names it restores and create, upload and update the key it saves.
+	Snapshot ChromeInstanceNewParamsSpecSnapshot `json:"snapshot,omitzero"`
 	paramObj
 }
 
@@ -410,6 +435,25 @@ func (r ChromeInstanceNewParamsSpecScreen) MarshalJSON() (data []byte, err error
 	return param.MarshalObject(r, (*shadow)(&r))
 }
 func (r *ChromeInstanceNewParamsSpecScreen) UnmarshalJSON(data []byte) error {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+type ChromeInstanceNewParamsSpecSnapshot struct {
+	// Asset name the profile is saved under when the instance terminates, and
+	// restored from when RestoreKeys is empty.
+	Key param.Opt[string] `json:"key,omitzero"`
+	// Names to restore from, tried in order: the exact name first, then the newest
+	// name starting with it. A profile saved by a later Chromium is skipped for the
+	// next name.
+	RestoreKeys []string `json:"restoreKeys,omitzero"`
+	paramObj
+}
+
+func (r ChromeInstanceNewParamsSpecSnapshot) MarshalJSON() (data []byte, err error) {
+	type shadow ChromeInstanceNewParamsSpecSnapshot
+	return param.MarshalObject(r, (*shadow)(&r))
+}
+func (r *ChromeInstanceNewParamsSpecSnapshot) UnmarshalJSON(data []byte) error {
 	return apijson.UnmarshalRoot(data, r)
 }
 

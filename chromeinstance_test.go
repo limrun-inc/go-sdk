@@ -17,7 +17,8 @@ func TestChromeInstanceRoutes(t *testing.T) {
 	const instance = `{"metadata":{"id":"chrome_eu_01h","organizationId":"org","createdAt":"2026-12-14T00:00:00Z","name":"u/u1/chrome"},` +
 		`"spec":{"region":"eu","inactivityTimeout":"3m"},` +
 		`"status":{"state":"ready","apiUrl":"https://example.test/v1/chrome_eu_01h/api","token":"control",` +
-		`"endpointWebSocketUrl":"wss://example.test/v1/chrome_eu_01h/endpointWebSocket","streamToken":"stream"}}`
+		`"endpointWebSocketUrl":"wss://example.test/v1/chrome_eu_01h/endpointWebSocket","streamToken":"stream",` +
+		`"snapshot":{"save":{"phase":"uploading"}}}}`
 	var calls []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls = append(calls, r.Method+" "+r.URL.Path)
@@ -32,7 +33,7 @@ func TestChromeInstanceRoutes(t *testing.T) {
 				t.Error(err)
 			}
 			if string(body["metadata"]) != `{"name":"u/u1/chrome","labels":{"env":"test"}}` || string(body["spec"]) != `{"inactivityTimeout":"5m","locale":"de-DE","timezone":"Europe/Berlin",`+
-				`"initialAssets":[{"kind":"Extension","source":"AssetName","assetName":"ext.zip"}],"jurisdiction":"eu","screen":{"height":1080,"width":1920}}` {
+				`"initialAssets":[{"kind":"Extension","source":"AssetName","assetName":"ext.zip"}],"jurisdiction":"eu","screen":{"height":1080,"width":1920},"snapshot":{"key":"logged-in","restoreKeys":["logged-in","team-"]}}` {
 				t.Errorf("create body=%v", body)
 			}
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/chrome_instances":
@@ -83,6 +84,7 @@ func TestChromeInstanceRoutes(t *testing.T) {
 			Timezone:          limrun.String("Europe/Berlin"),
 			Screen:            limrun.ChromeInstanceNewParamsSpecScreen{Width: 1920, Height: 1080},
 			InitialAssets:     []limrun.ChromeInstanceNewParamsSpecInitialAsset{{Kind: "Extension", Source: "AssetName", AssetName: limrun.String("ext.zip")}},
+			Snapshot:          limrun.ChromeInstanceNewParamsSpecSnapshot{Key: limrun.String("logged-in"), RestoreKeys: []string{"logged-in", "team-"}},
 		},
 	})
 	if err != nil {
@@ -90,7 +92,8 @@ func TestChromeInstanceRoutes(t *testing.T) {
 	}
 	if created.Status.APIURL != "https://example.test/v1/chrome_eu_01h/api" || created.Status.Token != "control" ||
 		created.Status.EndpointWebSocketURL != "wss://example.test/v1/chrome_eu_01h/endpointWebSocket" ||
-		created.Status.StreamToken != "stream" || created.Metadata.Name != "u/u1/chrome" {
+		created.Status.StreamToken != "stream" || created.Metadata.Name != "u/u1/chrome" ||
+		created.Status.Snapshot.Save == nil || created.Status.Snapshot.Save.Phase != "uploading" {
 		t.Errorf("created=%s", created.RawJSON())
 	}
 
