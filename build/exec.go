@@ -81,7 +81,7 @@ type ExecOptions struct {
 	Detached                bool
 	// InstanceEnded is asked while the event stream is failing. It returns why
 	// the instance ended, or "" while it is still running or its state is
-	// unknown. An answer ends the wait at once instead of after five minutes.
+	// unknown. An answer ends the wait at once instead of after the give-up window.
 	InstanceEnded func(context.Context) (string, error)
 }
 
