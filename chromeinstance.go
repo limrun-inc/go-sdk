@@ -44,6 +44,9 @@ func NewChromeInstanceService(opts ...option.RequestOption) (r ChromeInstanceSer
 
 // Create a Chrome instance
 func (r *ChromeInstanceService) New(ctx context.Context, params ChromeInstanceNewParams, opts ...option.RequestOption) (res *ChromeInstance, err error) {
+	if params.Spec.Proxy, err = residentialProxyRequest(params.Spec.ResidentialProxy, params.Spec.Proxy, params.Spec.Tunnel, params.Spec.ProxyCountry); err != nil {
+		return nil, err
+	}
 	opts = slices.Concat(r.Options, opts)
 	path := "v1/chrome_instances"
 	err = requestconfig.ExecuteNewRequest(ctx, http.MethodPost, path, params, &res, opts...)
@@ -170,12 +173,28 @@ type ChromeInstanceSpec struct {
 	HardTimeout string `json:"hardTimeout" format:"duration"`
 	// Current effective permissions. Present on live GETs; historical records may omit it.
 	Role ChromeInstanceSpecRole `json:"role"`
+	// The private tunnel the instance named at create.
+	Tunnel string `json:"tunnel"`
+	// The proxy the instance named at create, as recorded then. The browser sends
+	// these domains through this proxy for the instance's whole life.
+	Proxy ChromeInstanceSpecProxy `json:"proxy"`
+	// The instance sends its traffic through the residential proxy Limrun runs. It
+	// then reports no Proxy: that proxy is not one of the organization's.
+	ResidentialProxy bool `json:"residentialProxy"`
+	// The country the residential proxy exits in for this instance: the one its
+	// create named, or the one chosen for the site it runs on. Empty on any other
+	// instance, before the instance is placed, and where no choice is offered.
+	ProxyCountry string `json:"proxyCountry"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
 		InactivityTimeout respjson.Field
 		Region            respjson.Field
 		HardTimeout       respjson.Field
 		Role              respjson.Field
+		Tunnel            respjson.Field
+		Proxy             respjson.Field
+		ResidentialProxy  respjson.Field
+		ProxyCountry      respjson.Field
 		ExtraFields       map[string]respjson.Field
 		raw               string
 	} `json:"-"`
@@ -184,6 +203,30 @@ type ChromeInstanceSpec struct {
 // Returns the unmodified JSON received from the API
 func (r ChromeInstanceSpec) RawJSON() string { return r.JSON.raw }
 func (r *ChromeInstanceSpec) UnmarshalJSON(data []byte) error {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+type ChromeInstanceSpecProxy struct {
+	// The proxy's ID. A proxy made again under the same name is another proxy.
+	ID string `json:"id" api:"required"`
+	// The name the instance was created with.
+	Name string `json:"name" api:"required"`
+	// The proxy's domains when the instance was created. A proxy that takes all
+	// traffic has the single entry `*`.
+	Domains []string `json:"domains" api:"required"`
+	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
+	JSON struct {
+		ID          respjson.Field
+		Name        respjson.Field
+		Domains     respjson.Field
+		ExtraFields map[string]respjson.Field
+		raw         string
+	} `json:"-"`
+}
+
+// Returns the unmodified JSON received from the API
+func (r ChromeInstanceSpecProxy) RawJSON() string { return r.JSON.raw }
+func (r *ChromeInstanceSpecProxy) UnmarshalJSON(data []byte) error {
 	return apijson.UnmarshalRoot(data, r)
 }
 
@@ -367,6 +410,42 @@ type ChromeInstanceNewParamsSpec struct {
 	Jurisdiction string `json:"jurisdiction,omitzero"`
 	// Inline instance role. Omit for the organization's compatibility default.
 	Role ChromeInstanceNewParamsSpecRole `json:"role,omitzero"`
+	// Names a private tunnel, created in the console (Network) or the API, that
+	// serves this instance. Creation fails while no connector (`lim tunnel run`)
+	// holds it, and the instance becomes ready only after the tunnel attaches. The
+	// browser then reaches the tunnel's destinations through it.
+	Tunnel param.Opt[string] `json:"tunnel,omitzero"`
+	// Names one of the organization's proxies, created in the console (Network) or
+	// with `client.Proxies.New`. The browser sends the proxy's domains through it
+	// for the instance's whole life; domains added later apply to new instances
+	// only. A proxy that takes all traffic carries every connection the browser
+	// opens. An instance takes a tunnel or a proxy, not both.
+	Proxy param.Opt[string] `json:"proxy,omitzero"`
+	// ResidentialProxy sends the browser's traffic through a residential proxy that
+	// Limrun runs, so sites see a residential address instead of a datacenter one.
+	// Every connection the browser opens goes through it for the instance's whole
+	// life. If the proxy cannot carry a connection it fails, and never falls back
+	// to a direct one. Limrun enables this per organization; elsewhere the create
+	// is refused. It cannot be combined with Proxy or Tunnel. New sends it as the
+	// proxy value an older API refuses.
+	ResidentialProxy bool `json:"-"`
+	// ProxyCountry is the country the residential proxy exits in, as an uppercase
+	// ISO 3166-1 alpha-2 code such as "DE". Only with ResidentialProxy. Leave it
+	// out for the country closest to the hardware the instance is placed on. A
+	// country that is not offered there is refused, never replaced by another; the
+	// instance reports the effective one in Spec.ProxyCountry.
+	ProxyCountry param.Opt[string] `json:"-"`
+	// HTTP headers the instance adds, next to `Limrun-Instance-Id`, to every
+	// inspected request it sends through a tunnel, so a service behind one shared
+	// tunnel can tell instances apart. The network capture shows them, so do not put
+	// secrets here: use TunnelHeadersFromSecret for those.
+	TunnelHeaders map[string]string `json:"tunnelHeaders,omitzero"`
+	// Headers every inspected tunnel request carries, read from the organization's
+	// secrets instead of given as values: header names mapped to secret TIDs or
+	// `name/<exact-name>`. The instance reads each secret with its own role's
+	// permissions when it starts and keeps the value in memory; Limrun APIs never
+	// receive it. Together with TunnelHeaders, at most 16.
+	TunnelHeadersFromSecret map[string]string `json:"tunnelHeadersFromSecret,omitzero"`
 	// The size of the browser's screen in pixels. Both sides are even numbers from 320
 	// to 3840. Omit to keep 1280x800.
 	Screen ChromeInstanceNewParamsSpecScreen `json:"screen,omitzero"`
