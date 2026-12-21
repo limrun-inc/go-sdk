@@ -419,6 +419,36 @@ if err := browser.OpenURL(ctx, "https://example.com", nil); err != nil {
 jpeg, err := browser.Screenshot(ctx)
 ```
 
+The client also captures the browser's console and network. Pages can notice a
+capture, so the browser runs without one until a client starts it. A network
+capture reads each request from the browser, so HTTPS needs no certificate, and
+streams HAR entries as a tunnel's inspection stream does:
+
+```go
+if _, err := browser.StartNetworkCapture(ctx, &chrome.NetworkCaptureOptions{
+	Persist:   &chrome.PersistOption{},
+	BodyLimit: 1 << 20,
+}); err != nil {
+	panic(err)
+}
+stream, err := browser.StreamNetworkCapture(ctx, tunnel.InspectionStreamOptions{
+	OnEvent: func(e tunnel.InspectionEvent) {
+		if e.Type == "complete" {
+			fmt.Println(e.Complete["request"].(map[string]any)["url"])
+		}
+	},
+})
+if err != nil {
+	panic(err)
+}
+// ... drive the browser ...
+stream.Close()
+err = browser.StopNetworkCapture(ctx) // Uploads the HAR; list it with ChromeInstances.ListNetworkLogs.
+```
+
+`StartAppLogCapture`, `StreamAppLogCapture` and `StopAppLogCapture` do the same
+for the console, and `ChromeInstances.ListAppLogs` lists persisted captures.
+
 Scripts drive the browser itself through the DevTools protocol: connect a
 WebSocket to `<Status.APIURL>/cdp`, using `wss` in place of `https`, and send
 `Status.Token` as a Bearer `Authorization` header.
