@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -151,6 +152,11 @@ func FollowInspectionEvents(ctx context.Context, endpoint string, opts Inspectio
 				req.Header.Set("Last-Event-ID", id)
 			}
 			res, e := client.Do(req)
+			var urlErr *url.Error
+			if errors.As(e, &urlErr) {
+				// A transport error names the URL, whose query can carry the stream's token.
+				urlErr.URL, _, _ = strings.Cut(urlErr.URL, "?")
+			}
 			if e == nil {
 				if res.StatusCode == 204 {
 					res.Body.Close()

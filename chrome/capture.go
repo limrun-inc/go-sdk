@@ -77,9 +77,7 @@ func (c *Client) StartNetworkCapture(ctx context.Context, opts *NetworkCaptureOp
 	if err != nil {
 		return "", err
 	}
-	if opts.BodyLimit > 0 {
-		params["bodyLimit"] = opts.BodyLimit
-	}
+	params["bodyLimit"] = opts.BodyLimit
 	var res struct {
 		CaptureID string `json:"captureId"`
 	}

@@ -322,3 +322,25 @@ func TestInspectionRejectsMalformedFrames(t *testing.T) {
 		t.Fatalf("%v %v", event, e)
 	}
 }
+
+func TestFollowInspectionEventsKeepsTheTokenOutOfErrors(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	endpoint := server.URL + "/session/network/events?token=stream-secret"
+	server.Close()
+	errs := make(chan error, 1)
+	stream := FollowInspectionEvents(context.Background(), endpoint, InspectionStreamOptions{OnError: func(err error) {
+		select {
+		case errs <- err:
+		default:
+		}
+	}})
+	defer stream.Close()
+	select {
+	case err := <-errs:
+		if strings.Contains(err.Error(), "stream-secret") {
+			t.Errorf("the stream error carries the token: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stream reported no error")
+	}
+}
