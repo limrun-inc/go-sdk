@@ -44,8 +44,7 @@ func NewChromeInstanceService(opts ...option.RequestOption) (r ChromeInstanceSer
 
 // Create a Chrome instance
 func (r *ChromeInstanceService) New(ctx context.Context, params ChromeInstanceNewParams, opts ...option.RequestOption) (res *ChromeInstance, err error) {
-	// A browser takes no named tunnel, so only Proxy can conflict with ResidentialProxy.
-	if params.Spec.Proxy, err = residentialProxyRequest(params.Spec.ResidentialProxy, params.Spec.Proxy, param.Opt[string]{}, params.Spec.ProxyCountry); err != nil {
+	if params.Spec.Proxy, err = residentialProxyRequest(params.Spec.ResidentialProxy, params.Spec.Proxy, params.Spec.Tunnel, params.Spec.ProxyCountry); err != nil {
 		return nil, err
 	}
 	opts = slices.Concat(r.Options, opts)
@@ -174,6 +173,8 @@ type ChromeInstanceSpec struct {
 	HardTimeout string `json:"hardTimeout" format:"duration"`
 	// Current effective permissions. Present on live GETs; historical records may omit it.
 	Role ChromeInstanceSpecRole `json:"role"`
+	// The private tunnel the instance named at create.
+	Tunnel string `json:"tunnel"`
 	// The proxy the instance named at create, as recorded then. The browser sends
 	// these domains through this proxy for the instance's whole life.
 	Proxy ChromeInstanceSpecProxy `json:"proxy"`
@@ -190,6 +191,7 @@ type ChromeInstanceSpec struct {
 		Region            respjson.Field
 		HardTimeout       respjson.Field
 		Role              respjson.Field
+		Tunnel            respjson.Field
 		Proxy             respjson.Field
 		ResidentialProxy  respjson.Field
 		ProxyCountry      respjson.Field
@@ -378,19 +380,24 @@ type ChromeInstanceNewParamsSpec struct {
 	Jurisdiction string `json:"jurisdiction,omitzero"`
 	// Inline instance role. Omit for the organization's compatibility default.
 	Role ChromeInstanceNewParamsSpecRole `json:"role,omitzero"`
+	// Names a private tunnel, created in the console (Network) or the API, that
+	// serves this instance. Creation fails while no connector (`lim tunnel run`)
+	// holds it, and the instance becomes ready only after the tunnel attaches. The
+	// browser then reaches the tunnel's destinations through it.
+	Tunnel param.Opt[string] `json:"tunnel,omitzero"`
 	// Names one of the organization's proxies, created in the console (Network) or
 	// with `client.Proxies.New`. The browser sends the proxy's domains through it
 	// for the instance's whole life; domains added later apply to new instances
 	// only. A proxy that takes all traffic carries every connection the browser
-	// opens. An instance with a proxy takes no tunnel.
+	// opens. An instance takes a tunnel or a proxy, not both.
 	Proxy param.Opt[string] `json:"proxy,omitzero"`
 	// ResidentialProxy sends the browser's traffic through a residential proxy that
 	// Limrun runs, so sites see a residential address instead of a datacenter one.
 	// Every connection the browser opens goes through it for the instance's whole
 	// life. If the proxy cannot carry a connection it fails, and never falls back
 	// to a direct one. Limrun enables this per organization; elsewhere the create
-	// is refused. It cannot be combined with Proxy. New sends it as the proxy
-	// value an older API refuses.
+	// is refused. It cannot be combined with Proxy or Tunnel. New sends it as the
+	// proxy value an older API refuses.
 	ResidentialProxy bool `json:"-"`
 	// ProxyCountry is the country the residential proxy exits in, as an uppercase
 	// ISO 3166-1 alpha-2 code such as "DE". Only with ResidentialProxy. Leave it
@@ -398,6 +405,17 @@ type ChromeInstanceNewParamsSpec struct {
 	// country that is not offered there is refused, never replaced by another; the
 	// instance reports the effective one in Spec.ProxyCountry.
 	ProxyCountry param.Opt[string] `json:"-"`
+	// HTTP headers the instance adds, next to `Limrun-Instance-Id`, to every
+	// inspected request it sends through a tunnel, so a service behind one shared
+	// tunnel can tell instances apart. The network capture shows them, so do not put
+	// secrets here: use TunnelHeadersFromSecret for those.
+	TunnelHeaders map[string]string `json:"tunnelHeaders,omitzero"`
+	// Headers every inspected tunnel request carries, read from the organization's
+	// secrets instead of given as values: header names mapped to secret TIDs or
+	// `name/<exact-name>`. The instance reads each secret with its own role's
+	// permissions when it starts and keeps the value in memory; Limrun APIs never
+	// receive it. Together with TunnelHeaders, at most 16.
+	TunnelHeadersFromSecret map[string]string `json:"tunnelHeadersFromSecret,omitzero"`
 	paramObj
 }
 

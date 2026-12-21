@@ -12,9 +12,9 @@ import (
 	"github.com/limrun-inc/go-sdk/tunnel"
 )
 
-// The browser's tunnel inspects nothing, so a start turns inspection off even
-// when the caller asks for it, and dials the instance with its token.
-func TestTunnelStartsWithoutInspection(t *testing.T) {
+// The browser's tunnel inspects HTTP without bodies unless the caller says
+// otherwise, as on the other products, and dials the instance with its token.
+func TestTunnelInspectsByDefault(t *testing.T) {
 	type start struct {
 		path, auth string
 		message    map[string]any
@@ -48,16 +48,25 @@ func TestTunnelStartsWithoutInspection(t *testing.T) {
 	t.Cleanup(srv.Close)
 	client := connect(t, srv.URL)
 
-	_, _ = client.StartTunnel(context.Background(), chrome.TunnelOptions{
-		Selectors:  []string{"localhost:3000"},
-		Inspection: &tunnel.InspectionConfig{Enabled: true, CaptureBodies: true},
-	})
-	got := <-starts
-	if got.path != "/tunnel" || got.auth != "Bearer control" {
-		t.Errorf("dialed %s with %q, want /tunnel with the instance token", got.path, got.auth)
-	}
-	inspection, _ := got.message["inspection"].(map[string]any)
-	if inspection["enabled"] != false || inspection["captureBodies"] != false {
-		t.Errorf("start asked for inspection %v", inspection)
+	for _, tc := range []struct {
+		name       string
+		inspection *tunnel.InspectionConfig
+		want       bool
+	}{
+		{"by default", nil, true},
+		{"turned off", &tunnel.InspectionConfig{Enabled: false}, false},
+	} {
+		_, _ = client.StartTunnel(context.Background(), chrome.TunnelOptions{
+			Selectors:  []string{"localhost:3000"},
+			Inspection: tc.inspection,
+		})
+		got := <-starts
+		if got.path != "/tunnel" || got.auth != "Bearer control" {
+			t.Errorf("%s: dialed %s with %q, want /tunnel with the instance token", tc.name, got.path, got.auth)
+		}
+		inspection, _ := got.message["inspection"].(map[string]any)
+		if inspection["enabled"] != tc.want || inspection["captureBodies"] != false {
+			t.Errorf("%s: start asked for inspection %v", tc.name, inspection)
+		}
 	}
 }
