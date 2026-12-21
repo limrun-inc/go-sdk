@@ -42,11 +42,15 @@ func (c *Client) OpenURL(ctx context.Context, rawURL string, opts *OpenURLOption
 	defer conn.Close()
 	// A read blocks until the socket closes, so closing it is what cancels.
 	defer context.AfterFunc(ctx, func() { _ = conn.Close() })()
-	err = openURL(&devTools{conn: conn}, rawURL)
-	if ctx.Err() != nil {
-		return fmt.Errorf("opening %s: %w", rawURL, ctx.Err())
+	// A step that failed because the timeout closed the socket reports the timeout. A browser
+	// that already took the URL succeeded, even when the timeout passes right after.
+	if err := openURL(&devTools{conn: conn}, rawURL); err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("opening %s: %w", rawURL, ctx.Err())
+		}
+		return err
 	}
-	return err
+	return nil
 }
 
 func openURL(dt *devTools, rawURL string) error {
@@ -54,6 +58,7 @@ func openURL(dt *devTools, rawURL string) error {
 		TargetInfos []struct {
 			TargetID string `json:"targetId"`
 			Type     string `json:"type"`
+			Subtype  string `json:"subtype"`
 		} `json:"targetInfos"`
 	}
 	if err := dt.call("", "Target.getTargets", nil, &targets); err != nil {
@@ -61,7 +66,8 @@ func openURL(dt *devTools, rawURL string) error {
 	}
 	tab := ""
 	for _, t := range targets.TargetInfos {
-		if t.Type == "page" {
+		// Chrome lists pages nobody sees, such as a prerendered next page, as pages with a subtype.
+		if t.Type == "page" && t.Subtype == "" {
 			tab = t.TargetID
 			break
 		}
