@@ -257,6 +257,7 @@ func TestCreateClientNeedsToken(t *testing.T) {
 func TestOpenURLNavigatesTheFirstTab(t *testing.T) {
 	srv, _, signals, devtools := instance(t, browser{targets: []map[string]any{
 		{"targetId": "W1", "type": "service_worker", "url": "https://example.com/sw.js"},
+		{"targetId": "P1", "type": "page", "subtype": "prerender", "url": "https://example.com/next"},
 		{"targetId": "T1", "type": "page", "url": "about:blank"},
 		{"targetId": "T2", "type": "page", "url": "https://example.org/"},
 	}})
