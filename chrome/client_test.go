@@ -20,6 +20,8 @@ import (
 	limrun "github.com/limrun-inc/go-sdk"
 	"github.com/limrun-inc/go-sdk/chrome"
 	"github.com/limrun-inc/go-sdk/option"
+	"github.com/limrun-inc/go-sdk/session"
+	"github.com/limrun-inc/go-sdk/tunnel"
 )
 
 type recorded struct {
@@ -134,6 +136,26 @@ func instance(t *testing.T, b browser) (srv *httptest.Server, requests func() []
 					return
 				}
 			}
+		case "/session/applogs/events":
+			if r.Header.Get("Authorization") != "Bearer control" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("id: 1\ndata: {\"ts\":1,\"line\":\"low disk\",\"level\":\"warning\",\"source\":\"console\",\"url\":\"https://example.com/app.js\"}\n\nevent: replayed\ndata: {}\n\n"))
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+		case "/session/network/events":
+			// EventSource sends no headers, so the stream takes the token in its query.
+			if r.URL.Query().Get("token") != "control" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			frame, _ := json.Marshal(map[string]any{"sequence": 1, "type": "complete", "requestId": "1", "data": browserEntry})
+			_, _ = w.Write([]byte("id: 1\ndata: " + string(frame) + "\n\n"))
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
 		case "/files":
 			mu.Lock()
 			reqs = append(reqs, recorded{r.URL.RequestURI(), r.Header.Get("Authorization")})
@@ -165,6 +187,10 @@ func reply(msg map[string]any) map[string]any {
 		}
 	case "startVideoRecordingSession", "stopVideoRecordingSession":
 		result["recordingId"] = "rec-1"
+	case "startAppLogCapture":
+		result["captureId"] = "applog-1"
+	case "startNetworkCapture":
+		result["captureId"] = "network-1"
 	}
 	return result
 }
@@ -394,6 +420,124 @@ func TestRecordingStopsIntoALocalFile(t *testing.T) {
 	}
 	if reqs := requests(); len(reqs) != 1 || reqs[0].Path != "/files?name=recording_rec-1.mp4" || reqs[0].Auth != "Bearer control" {
 		t.Errorf("requests = %+v", reqs)
+	}
+}
+
+// browserEntry is a HAR entry of the browser's own network capture, which names no tunnel.
+var browserEntry = map[string]any{
+	"startedDateTime": "2026-12-18T00:00:00.000Z",
+	"time":            12,
+	"request": map[string]any{
+		"method": "GET", "url": "https://example.com/", "httpVersion": "HTTP/2.0",
+		"headers": []any{}, "queryString": []any{}, "cookies": []any{}, "headersSize": -1, "bodySize": 0,
+	},
+	"response": map[string]any{
+		"status": 200, "statusText": "OK", "httpVersion": "HTTP/2.0", "headers": []any{}, "cookies": []any{},
+		"content": map[string]any{"size": -1, "mimeType": "text/html"}, "redirectURL": "", "headersSize": -1, "bodySize": -1,
+	},
+	"cache":   map[string]any{},
+	"timings": map[string]any{"blocked": -1, "dns": -1, "connect": -1, "ssl": -1, "send": 0, "wait": 10, "receive": 2},
+	"_limrun": map[string]any{},
+}
+
+func TestCapturesTheConsoleAndNetwork(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	srv, _, signals, _ := instance(t, browser{})
+	c := connect(t, srv.URL)
+
+	ttl := int64(600)
+	if id, err := c.StartAppLogCapture(ctx, &chrome.PersistOption{TTLSeconds: &ttl}); err != nil || id != "applog-1" {
+		t.Fatalf("StartAppLogCapture = %q, %v", id, err)
+	}
+	lines := c.StreamAppLogCapture(ctx)
+	select {
+	case line := <-lines.Entries():
+		want := session.LogLine{TS: 1, Line: "low disk", Level: "warning", Source: "console", URL: "https://example.com/app.js"}
+		if line != want {
+			t.Errorf("line = %+v, want %+v", line, want)
+		}
+	case err := <-lines.Err():
+		t.Fatal(err)
+	case <-ctx.Done():
+		t.Fatal("no console line arrived")
+	}
+	lines.Stop()
+	if err := c.StopAppLogCapture(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := c.StartNetworkCapture(ctx, &chrome.NetworkCaptureOptions{BodyLimit: -1}); err == nil {
+		t.Error("StartNetworkCapture took a negative body limit")
+	}
+	if id, err := c.StartNetworkCapture(ctx, &chrome.NetworkCaptureOptions{Persist: &chrome.PersistOption{}, BodyLimit: 1024}); err != nil || id != "network-1" {
+		t.Fatalf("StartNetworkCapture = %q, %v", id, err)
+	}
+	entries := make(chan tunnel.HAREntry, 1)
+	failures := make(chan error, 1)
+	stream, err := c.StreamNetworkCapture(ctx, tunnel.InspectionStreamOptions{
+		OnEvent: func(e tunnel.InspectionEvent) {
+			if e.Type == "complete" {
+				entries <- e.Complete
+			}
+		},
+		OnError: func(err error) {
+			select {
+			case failures <- err:
+			default:
+			}
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case entry := <-entries:
+		if entry["request"].(map[string]any)["url"] != "https://example.com/" {
+			t.Errorf("entry = %v", entry)
+		}
+	case err := <-failures:
+		t.Fatalf("the browser's HAR entry was refused: %v", err)
+	case <-ctx.Done():
+		t.Fatal("no HAR entry arrived")
+	}
+	stream.Close()
+	if err := c.StopNetworkCapture(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{
+		`{"persist":true,"ttlSeconds":600,"type":"startAppLogCapture"}`,
+		`{"type":"stopAppLogCapture"}`,
+		`{"bodyLimit":1024,"persist":true,"type":"startNetworkCapture"}`,
+		`{"type":"stopNetworkCapture"}`,
+	}
+	if got := signals(); !reflect.DeepEqual(got, want) {
+		t.Errorf("signals =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestListsTheInstancesConsoleAndNetworkCaptures(t *testing.T) {
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.RequestURI())
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(srv.Close)
+	client := limrun.NewClient(option.WithBaseURL(srv.URL), option.WithAPIKey("key"))
+	if _, err := client.ChromeInstances.ListAppLogs(context.Background(), "chrome_eu_01h"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.ChromeInstances.ListNetworkLogs(context.Background(), "chrome_eu_01h"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"/v1/chrome_instances/chrome_eu_01h/session_artifacts?kind=appLog",
+		"/v1/chrome_instances/chrome_eu_01h/session_artifacts?kind=networkLog",
+	}
+	if !reflect.DeepEqual(paths, want) {
+		t.Errorf("paths = %v, want %v", paths, want)
 	}
 }
 
