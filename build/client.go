@@ -37,6 +37,12 @@ func WithExecutionOptions(options ExecOptions) Option {
 	return func(o *ExecOptions) { api, token := o.APIURL, o.Token; *o = options; o.APIURL = api; o.Token = token }
 }
 
+// WithInstanceEnded sets ExecOptions.InstanceEnded, so a command cut short
+// reports why its instance ended.
+func WithInstanceEnded(ended func(context.Context) (string, error)) Option {
+	return func(o *ExecOptions) { o.InstanceEnded = ended }
+}
+
 type DaemonClient struct {
 	options  ExecOptions
 	http     direct.Client

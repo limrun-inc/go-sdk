@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 
 	"github.com/limrun-inc/go-sdk/build"
 	"github.com/limrun-inc/go-sdk/internal/requestconfig"
@@ -44,16 +45,53 @@ type XcodeClient struct {
 	ios IosInstanceService
 }
 
+// instanceEnded builds the build.ExecOptions.InstanceEnded answer for one
+// instance from its API record, so a build cut short says the instance ran out
+// of memory or timed out instead of only that its stream died.
+func instanceEnded(id string, status func(context.Context) (state, reason, message string, err error)) build.Option {
+	return build.WithInstanceEnded(func(ctx context.Context) (string, error) {
+		state, reason, message, err := status(ctx)
+		var apiErr *Error
+		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
+			return "instance " + id + " no longer exists", nil
+		}
+		if err != nil || (state != "terminating" && state != "terminated") {
+			return "", err
+		}
+		why := strings.Join(slices.DeleteFunc([]string{reason, message}, func(s string) bool { return s == "" }), ": ")
+		if why != "" {
+			why = " (" + why + ")"
+		}
+		return "instance " + id + " was terminated while the command was running" + why, nil
+	})
+}
+
 func (r *XcodeInstanceService) CreateClient(instance XcodeInstance, opts ...build.Option) (*XcodeClient, error) {
 	if err := instanceCredentials(instance.Status.APIURL, instance.Status.Token); err != nil {
 		return nil, err
 	}
+	id := instance.Metadata.ID
+	opts = append(slices.Clone(opts), instanceEnded(id, func(ctx context.Context) (string, string, string, error) {
+		got, err := r.Get(ctx, id)
+		if err != nil {
+			return "", "", "", err
+		}
+		return got.Status.State, got.Status.TerminationReason, got.Status.ErrorMessage, nil
+	}))
 	return r.CreateClientWithCredentials(instance.Status.APIURL, instance.Status.Token, opts...)
 }
 func (r *GradleInstanceService) CreateClient(instance GradleInstance, opts ...build.Option) (*build.GradleClient, error) {
 	if err := instanceCredentials(instance.Status.APIURL, instance.Status.Token); err != nil {
 		return nil, err
 	}
+	id := instance.Metadata.ID
+	opts = append(slices.Clone(opts), instanceEnded(id, func(ctx context.Context) (string, string, string, error) {
+		got, err := r.Get(ctx, id)
+		if err != nil {
+			return "", "", "", err
+		}
+		return got.Status.State, got.Status.TerminationReason, got.Status.ErrorMessage, nil
+	}))
 	return build.NewGradleClient(instance.Status.APIURL, instance.Status.Token, opts...), nil
 }
 
