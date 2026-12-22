@@ -34,7 +34,7 @@ Or to pin the version:
 <!-- x-release-please-start-version -->
 
 ```sh
-go get -u 'github.com/limrun-inc/go-sdk@v0.33.0'
+go get -u 'github.com/limrun-inc/go-sdk@v0.34.0'
 ```
 
 <!-- x-release-please-end -->
