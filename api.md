@@ -16,10 +16,10 @@ Create a client with `limrun.NewClient()`. It reads `LIM_API_KEY` and
 | `IosInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete`, `CreateClient`, `ListSessionArtifacts` |
 | `XcodeInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete`, `CreateClient`, `CreateClientWithCredentials`, `ListBuildLogs`, `ListBazelBuildLogs`, `GetSnapshot`, `BindSnapshotKey`, `FollowSnapshot` |
 | `GradleInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete`, `CreateClient`, `ListBuildLogs`, `GetSnapshot`, `BindSnapshotKey`, `FollowSnapshot` |
-| `MacosInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete`, `CreateClient`, `CreateClientWithCredentials` |
+| `MacosInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete`, `CreateClient`, `CreateClientWithCredentials`, `GetSnapshot`, `FollowSnapshot` |
 | `Proxies` | `New(ctx, organizationID, params)`, `List(ctx, organizationID)`, `Update(ctx, organizationID, id, params)`, `Delete(ctx, organizationID, id)` |
-| `WindowsInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete`, `CreateClient`, `CreateClientWithCredentials` |
-| `ChromeInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete`, `CreateClient`, `CreateClientWithCredentials`, `ListRecordings` |
+| `WindowsInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete`, `CreateClient`, `CreateClientWithCredentials`, `GetSnapshot`, `FollowSnapshot` |
+| `ChromeInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete`, `CreateClient`, `CreateClientWithCredentials`, `ListRecordings`, `GetSnapshot`, `FollowSnapshot` |
 | `Assets` | `List`, `Get`, `GetOrNew`, `GetOrUpload`, `Update`, `CreateUploadURL`, `Delete` |
 | `AccessTokens` | `New`, `Revoke` |
 | `XcodeSnapshots`, `IosSnapshots`, `GradleSnapshots` | `List`, `Get`, `Delete`, scoped by organization |
@@ -62,8 +62,13 @@ under. Once the instance is ready, the guest client's `RestoreSnapshot` restores
 the first match of its restore keys, streams progress to `OnProgress`, and sets
 the key the instance saves under when it terminates. An `EncryptionKey`
 encrypts the save and decrypts the restore; Limrun stores no copy, so a lost key
-makes the snapshot unreadable. The instance reports that save in
-`Status.Snapshot.Save`.
+makes the snapshot unreadable.
+
+`FollowSnapshot` on the macOS, Windows and Chrome services reports the save an
+instance runs when it is deleted. Start it first and call `Delete` once `OnOpen`
+is called, because the instance stops reporting its save as soon as the save
+ends. A result with `Gone` set, or a `SnapshotSaveGoneError`, means the outcome
+is unknown.
 
 A Windows disk snapshot works the same way, as an asset of kind
 `WindowsSnapshot` (`AssetListParamsKindFilterWindowsSnapshot`) that restores only
