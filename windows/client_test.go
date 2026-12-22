@@ -105,6 +105,12 @@ func guest(t *testing.T) (srv *httptest.Server, requests func() []recorded, sign
 			}
 			if r.Method == http.MethodPost {
 				w.Header().Set("Content-Type", "application/json")
+				// An encryption key of "b2xk" stands for an instance from before create-time keys:
+				// given no key to restore, it leaves its restore disabled.
+				if m, _ := body.(map[string]any); m["encryptionKey"] == "b2xk" && m["key"] == nil {
+					_, _ = w.Write([]byte(`{"restore":{"phase":"disabled"},"save":{"phase":"idle"}}`))
+					return
+				}
 				_, _ = w.Write([]byte(`{"restore":{"phase":"resolving"},"save":{"phase":"idle"}}`))
 				return
 			}
@@ -312,6 +318,34 @@ func TestExecAndTrustedCAsGoOverHTTP(t *testing.T) {
 	}
 	if got := signals(); len(got) != 0 {
 		t.Errorf("signals = %v, want none", got)
+	}
+}
+
+func TestRestoreSnapshotWithoutKeysFollowsTheKeysOfTheCreate(t *testing.T) {
+	ctx := context.Background()
+	srv, requests, _ := guest(t)
+	c := connect(t, srv.URL)
+
+	restored, err := c.RestoreSnapshot(ctx, windows.RestoreSnapshotOptions{EncryptionKey: "a2V5"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *restored != (windows.SnapshotProgress{Phase: "restored", Key: "my-pc", MatchKind: "prefix_hit", TotalBytes: 10, DoneBytes: 10}) {
+		t.Errorf("restored = %+v", restored)
+	}
+	// An instance that restores no keys of its own reports the save, and is not followed.
+	save, err := c.RestoreSnapshot(ctx, windows.RestoreSnapshotOptions{EncryptionKey: "b2xk"})
+	if err != nil || *save != (windows.SnapshotProgress{Phase: "idle"}) {
+		t.Fatalf("RestoreSnapshot on an instance that restores no keys of its own = %+v, %v", save, err)
+	}
+
+	want := []recorded{
+		{"POST", "/snapshot", "Bearer control", "application/json", map[string]any{"encryptionKey": "a2V5"}},
+		{"GET", "/snapshot", "Bearer control", "", nil},
+		{"POST", "/snapshot", "Bearer control", "application/json", map[string]any{"encryptionKey": "b2xk"}},
+	}
+	if got := requests(); !reflect.DeepEqual(got, want) {
+		t.Errorf("requests = %+v, want %+v", got, want)
 	}
 }
 

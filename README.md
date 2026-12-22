@@ -293,6 +293,12 @@ progress, err := guest.RestoreSnapshot(ctx, macos.RestoreSnapshotOptions{
 `progress.Phase` ends as `restored`, `skipped` or `failed`. Delete the instance
 with `client.MacosInstances.Delete` when you are done.
 
+You can also name the keys at create, as
+`Snapshot: &limrun.DesktopSnapshotConfig{Key: limrun.String("my-mac")}` in the
+spec beside the role. The create is then refused when the role cannot save the
+key, and `RestoreSnapshot` restores those keys when its options name none.
+Windows instances take the same field.
+
 To encrypt the snapshot, set `EncryptionKey` to a base64 AES-256 key, such as
 the output of `openssl rand -base64 32`, on every restore of that snapshot.
 Limrun stores no copy, so a lost key makes the snapshot unreadable.
