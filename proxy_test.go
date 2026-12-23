@@ -3,10 +3,12 @@ package limrun_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	limrun "github.com/limrun-inc/go-sdk"
@@ -443,5 +445,33 @@ func TestAWindowsInstanceReportsItsProxy(t *testing.T) {
 	}
 	if !got.Spec.ResidentialProxy || got.Spec.ProxyCountry != "DE" || got.Spec.JSON.Proxy.Valid() {
 		t.Errorf("get reported %s", got.Spec.RawJSON())
+	}
+}
+
+func TestProxyFailureMessage(t *testing.T) {
+	for _, reason := range []string{"ProxyFailed", "Other"} {
+		t.Run(reason, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusUnprocessableEntity)
+				_ = json.NewEncoder(w).Encode(map[string]string{"reason": reason, "message": "The proxy rejected authentication."})
+			}))
+			defer srv.Close()
+			client := limrun.NewClient(option.WithAPIKey("org-key"), option.WithBaseURL(srv.URL))
+			_, err := client.MacosInstances.New(context.Background(), limrun.MacosInstanceNewParams{Wait: limrun.Bool(true), Spec: limrun.MacosInstanceNewParamsSpec{Proxy: limrun.String("home")}})
+			if err == nil || calls.Load() != 1 {
+				t.Fatalf("create error %v, %d attempts", err, calls.Load())
+			}
+			got, ok := limrun.ProxyFailureMessage(fmt.Errorf("create: %w", err))
+			if reason == "ProxyFailed" {
+				if !ok || got != "The proxy rejected authentication." {
+					t.Fatalf("got %q, %v from %v", got, ok, err)
+				}
+			} else if ok || got != "" {
+				t.Errorf("unrelated error reported as a proxy failure: %q", got)
+			}
+		})
 	}
 }
