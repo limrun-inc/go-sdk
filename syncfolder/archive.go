@@ -8,11 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -107,91 +109,156 @@ func ExtractAppArchiveToStablePath(input string) (PreparedAppBundle, error) {
 	if err = os.MkdirAll(appPath, 0755); err != nil {
 		return PreparedAppBundle{}, err
 	}
-	resolvedRoot, err := filepath.EvalSymlinks(appPath)
-	if err != nil {
-		return PreparedAppBundle{}, err
+	if err = extractAppEntries(reader.File, "Payload/"+appName+"/", appPath); err != nil {
+		// A refused archive may already have written links that leave the bundle.
+		return PreparedAppBundle{}, errors.Join(err, os.RemoveAll(appPath))
 	}
-	prefix := "Payload/" + appName + "/"
-	for _, entry := range reader.File {
+	return PreparedAppBundle{AppPath: appPath, CacheIdentityPath: absolute, ArchivePath: absolute, IsArchive: true}, nil
+}
+
+// extractAppEntries unpacks the entries under prefix into appPath, an empty
+// directory. The archive may come from someone else, so nothing in it may be
+// written outside appPath. Symlinks are created last and never replace an
+// entry, so every directory, file and link is created under directories this
+// function made. The os.Root refuses a path that leaves appPath regardless.
+func extractAppEntries(files []*zip.File, prefix, appPath string) error {
+	root, err := os.OpenRoot(appPath)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	type linkEntry struct {
+		entry     *zip.File
+		name, rel string
+	}
+	var links []linkEntry
+	for _, entry := range files {
 		name := strings.ReplaceAll(entry.Name, "\\", "/")
-		if !strings.HasPrefix(name, prefix) {
+		rel, ok := strings.CutPrefix(name, prefix)
+		if !ok || rel == "" {
 			continue
 		}
-		rel := strings.TrimPrefix(name, prefix)
-		if rel == "" {
-			continue
-		}
-		target := filepath.Join(appPath, filepath.FromSlash(rel))
-		// Resolve existing symlink parents before writing through them.
-		if err = os.MkdirAll(filepath.Dir(target), 0755); err != nil {
-			return PreparedAppBundle{}, err
-		}
-		parent, e := filepath.EvalSymlinks(filepath.Dir(target))
-		if e != nil {
-			return PreparedAppBundle{}, e
-		}
-		if parent != resolvedRoot && !strings.HasPrefix(parent, resolvedRoot+string(filepath.Separator)) {
-			return PreparedAppBundle{}, fmt.Errorf("ZIP entry escapes app bundle: %s", name)
-		}
+		rel = filepath.Clean(filepath.FromSlash(rel))
 		mode := entry.Mode()
 		perm := mode.Perm()
 		if strings.HasSuffix(name, "/") {
 			if perm == 0 {
 				perm = 0755
 			}
-			err = os.MkdirAll(target, perm)
-		} else {
-			var in io.ReadCloser
-			in, err = entry.Open()
-			if err != nil {
-				return PreparedAppBundle{}, err
+			// The owner keeps access whatever the archive says: the entries
+			// below still have to be written, checked and synced.
+			if err = root.MkdirAll(rel, perm|0700); err != nil {
+				return err
 			}
-			if mode&os.ModeSymlink != 0 {
-				var data []byte
-				data, err = io.ReadAll(in)
-				if err == nil {
-					link := string(data)
-					resolved := filepath.Clean(filepath.Join(filepath.Dir(target), link))
-					if filepath.IsAbs(link) {
-						resolved = filepath.Clean(link)
-					}
-					if resolved != appPath && !strings.HasPrefix(resolved, appPath+string(filepath.Separator)) {
-						err = fmt.Errorf("ZIP/IPA symlink escapes app bundle: %s -> %s", name, link)
-					} else {
-						if e = os.Remove(target); e != nil && !os.IsNotExist(e) {
-							err = e
-						} else {
-							err = os.Symlink(link, target)
-						}
-					}
-				}
-			} else {
-				if perm == 0 {
-					perm = 0644
-				}
-				if stat, e := os.Lstat(target); e == nil && stat.Mode()&os.ModeSymlink != 0 {
-					err = os.Remove(target)
-				}
-				if err == nil {
-					var out *os.File
-					// #nosec G304 -- entry path is checked to stay inside the extracted app bundle.
-					out, err = os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, perm)
-					if err == nil {
-						_, err = io.Copy(out, in) // #nosec G110 -- unpacks the caller's own local app archive, not downloaded data.
-						err = errors.Join(err, out.Close())
-						if err == nil {
-							err = os.Chmod(target, perm)
-						}
-					}
-				}
-			}
-			in.Close()
+			continue
 		}
+		if err = root.MkdirAll(filepath.Dir(rel), 0755); err != nil {
+			return err
+		}
+		if mode&os.ModeSymlink != 0 {
+			links = append(links, linkEntry{entry, name, rel})
+			continue
+		}
+		if perm == 0 {
+			perm = 0644
+		}
+		in, err := entry.Open()
 		if err != nil {
-			return PreparedAppBundle{}, err
+			return err
+		}
+		out, err := root.OpenFile(rel, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, perm)
+		if err != nil {
+			in.Close()
+			return err
+		}
+		_, err = io.Copy(out, in) // #nosec G110 -- unpacks the caller's own local app archive, not downloaded data.
+		in.Close()
+		if err = errors.Join(err, out.Close()); err != nil {
+			return err
+		}
+		if err = root.Chmod(rel, perm); err != nil {
+			return err
 		}
 	}
-	return PreparedAppBundle{AppPath: appPath, CacheIdentityPath: absolute, ArchivePath: absolute, IsArchive: true}, nil
+	for _, link := range links {
+		in, err := link.entry.Open()
+		if err != nil {
+			return err
+		}
+		data, err := io.ReadAll(in)
+		in.Close()
+		if err != nil {
+			return err
+		}
+		target := string(data)
+		if filepath.IsAbs(target) || !filepath.IsLocal(filepath.Join(filepath.Dir(link.rel), target)) {
+			return fmt.Errorf("ZIP/IPA symlink escapes app bundle: %s -> %s", link.name, target)
+		}
+		if err = root.Symlink(target, link.rel); err != nil {
+			return err
+		}
+	}
+	// Each target above is checked as written, which misses a link that leaves
+	// the bundle only through another link.
+	for _, link := range links {
+		within, err := linkStaysWithin(root, link.rel)
+		if err != nil {
+			return err
+		}
+		if !within {
+			return fmt.Errorf("ZIP/IPA symlink escapes app bundle: %s", link.name)
+		}
+	}
+	return nil
+}
+
+// linkStaysWithin follows the symlink at rel the way the kernel would and
+// reports whether every step stays inside root. A path that stops at a missing
+// entry stays inside, because nothing can be reached through it. root.Stat
+// cannot answer this: it gives up after far fewer links than the kernel.
+func linkStaysWithin(root *os.Root, rel string) (bool, error) {
+	current := filepath.Dir(rel)
+	pending := []string{filepath.Base(rel)}
+	followed := 0
+	for len(pending) > 0 {
+		part := pending[0]
+		pending = pending[1:]
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			if current == "." {
+				return false, nil
+			}
+			current = filepath.Dir(current)
+			continue
+		}
+		next := filepath.Join(current, part)
+		stat, err := root.Lstat(next)
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			return true, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if stat.Mode()&os.ModeSymlink == 0 {
+			current = next
+			continue
+		}
+		// The kernel gives up after 40 links.
+		if followed++; followed > 40 {
+			return false, nil
+		}
+		target, err := root.Readlink(next)
+		if err != nil {
+			return false, err
+		}
+		if filepath.IsAbs(target) {
+			return false, nil
+		}
+		pending = append(strings.Split(filepath.ToSlash(target), "/"), pending...)
+	}
+	return true, nil
 }
 
 type ArchiveWatchOptions struct {
