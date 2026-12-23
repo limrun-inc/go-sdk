@@ -88,19 +88,19 @@ func writeArchive(t *testing.T, archive string, entries []archiveEntry) {
 	}
 }
 
-// d/up points at the bundle root, so out leaves the bundle only through it.
-var chainedLinks = []archiveEntry{
-	{name: "Payload/Evil.app/Info.plist", content: "plist"},
-	{name: "Payload/Evil.app/d/up", content: "..", link: true},
-	{name: "Payload/Evil.app/out", content: "d/up/..", link: true},
-}
-
-func TestArchiveRefusesEntriesBelowChainedSymlinks(t *testing.T) {
-	for name, below := range map[string]archiveEntry{
-		"file":      {name: "Payload/Evil.app/out/planted.txt", content: "planted"},
-		"directory": {name: "Payload/Evil.app/out/planted/"},
-		"symlink":   {name: "Payload/Evil.app/out/planted", content: "Info.plist", link: true},
-		"none":      {name: "Payload/Evil.app/other", content: "other"},
+func TestArchiveRefusesChainedSymlinksLeavingBundle(t *testing.T) {
+	// d/up points at the bundle root, so out leaves the bundle only through it.
+	base := []archiveEntry{
+		{name: "Payload/Evil.app/Info.plist", content: "plist"},
+		{name: "Payload/Evil.app/d/up", content: "..", link: true},
+	}
+	out := archiveEntry{name: "Payload/Evil.app/out", content: "d/up/..", link: true}
+	for name, entries := range map[string][]archiveEntry{
+		"link alone":      {out},
+		"dangling link":   {{name: "Payload/Evil.app/gone", content: "d/up/../missing", link: true}},
+		"file below":      {out, {name: "Payload/Evil.app/out/planted.txt", content: "planted"}},
+		"directory below": {out, {name: "Payload/Evil.app/out/planted/"}},
+		"symlink below":   {out, {name: "Payload/Evil.app/out/planted", content: "Info.plist", link: true}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			archive := filepath.Join(t.TempDir(), "app.ipa")
@@ -111,7 +111,7 @@ func TestArchiveRefusesEntriesBelowChainedSymlinks(t *testing.T) {
 			}
 			stableRoot := filepath.Dir(good.AppPath)
 			defer os.RemoveAll(stableRoot)
-			writeArchive(t, archive, append(append([]archiveEntry{}, chainedLinks...), below))
+			writeArchive(t, archive, append(append([]archiveEntry{}, base...), entries...))
 			if _, e = ExtractAppArchiveToStablePath(archive); e == nil {
 				t.Fatal("accepted an archive whose links leave the bundle")
 			}
