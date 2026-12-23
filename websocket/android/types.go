@@ -123,9 +123,48 @@ type AppExitInfo struct {
 	ANR         *AppANRInfo   `json:"anr,omitempty"`
 }
 type LaunchAppExitCallback func([]string, AppExitInfo)
+
+// AppHangInfo is a sample of an app's main-thread hang, or the hang's end. The main thread is hung
+// once it has not answered for 1 second. The instance samples a hang 1, 3, 6 and 10 seconds in,
+// then reports once more when the main thread answers or the app exits.
+type AppHangInfo struct {
+	PackageName string `json:"packageName"`
+	PID         int    `json:"pid"`
+	// HangID numbers the process's hangs from 1. A hang's samples and its end share it.
+	HangID int `json:"hangId"`
+	// Ended is false for a sample while the main thread is still hung.
+	Ended bool `json:"ended"`
+	// DurationMs is the hang's age at this sample, or its whole length at the end.
+	DurationMs float64 `json:"durationMs"`
+	// MainThreadState is running, waiting, uninterruptible or stopped. It and the fields below come
+	// with samples only, each nil when the instance could not read it.
+	MainThreadState *string `json:"mainThreadState,omitempty"`
+	// MainThreadCPUMs is the CPU time the main thread used during the hang. Close to DurationMs
+	// means the app kept its main thread busy; near zero means it waited.
+	MainThreadCPUMs    *float64 `json:"mainThreadCpuMs,omitempty"`
+	MainThreadKernelMs *float64 `json:"mainThreadKernelMs,omitempty"`
+	AppCPUMs           *float64 `json:"appCpuMs,omitempty"`
+	PageIns            *float64 `json:"pageIns,omitempty"`
+	FootprintBytes     *float64 `json:"footprintBytes,omitempty"`
+	// StackTrace is the main thread's stack, followed by the stack of the thread that holds the
+	// lock it waits for, if any. Only instances whose Android image can read app stacks send it.
+	StackTrace *string `json:"stackTrace,omitempty"`
+}
+type AppHangCallback func(AppHangInfo)
+
+// AppMonitorCallbacks is what MonitorApp reports. Set either callback or both.
+type AppMonitorCallbacks struct {
+	// OnExit is called at every exit of the app.
+	OnExit LaunchAppExitCallback
+	// OnHang is called for each sample of a main-thread hang and once at its end.
+	OnHang AppHangCallback
+}
 type LaunchAppOptions struct {
 	Mode   LaunchAppMode
 	OnExit LaunchAppExitCallback
+	// OnHang is called for the launched app's main-thread hangs until the app exits. Instances
+	// that predate hang reports launch the app without them.
+	OnHang AppHangCallback
 }
 type LaunchAppResult struct {
 	PackageName string `json:"packageName"`

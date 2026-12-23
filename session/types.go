@@ -100,6 +100,16 @@ type PerformanceSample struct {
 	DiskReadBytesPerSecond  *float64            `json:"diskReadBytesPerSecond,omitempty"`
 	DiskWriteBytesPerSecond *float64            `json:"diskWriteBytesPerSecond,omitempty"`
 	TopThreads              []PerformanceThread `json:"topThreads,omitempty"`
+	// FramesRendered is the frames the app drew since the last sample that carried this. Only
+	// Android samples have the three frame figures, and only while the app is on screen. They
+	// count what Android's own renderer draws, which is Views and Compose; Flutter and games draw
+	// their own frames, which are not in it. An app that hangs answers late, so its next sample
+	// covers the hang.
+	FramesRendered *int64 `json:"framesRendered,omitempty"`
+	// JankyFrames is how many of those frames missed their deadline.
+	JankyFrames *int64 `json:"jankyFrames,omitempty"`
+	// SlowestFrameMs is how long the slowest of those frames took. Nil when the app drew none.
+	SlowestFrameMs *int64 `json:"slowestFrameMs,omitempty"`
 }
 
 // BatterySample is an Android instance's estimated battery use over the second before TS. An
