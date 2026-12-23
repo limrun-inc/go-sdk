@@ -56,11 +56,23 @@ type appCallbacks struct {
 	mu      sync.Mutex
 	queue   []func(AppMonitorCallbacks)
 	running bool
+	stopped bool
+}
+
+// stop drops the events that wait for a callback to return, and every later one.
+func (w *appCallbacks) stop() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.stopped = true
+	w.queue = nil
 }
 
 func (w *appCallbacks) deliver(logger *slog.Logger, event func(AppMonitorCallbacks)) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.stopped {
+		return
+	}
 	w.queue = append(w.queue, event)
 	if w.running {
 		return
@@ -119,7 +131,7 @@ func NewClient(apiURL, token string, opts ...Option) (*Client, error) {
 	return c, nil
 }
 func (c *Client) Close() error {
-	c.callbacks.Range(func(k, v any) bool { c.callbacks.Delete(k); return true })
+	c.callbacks.Range(func(k, v any) bool { v.(*appCallbacks).stop(); c.callbacks.Delete(k); return true })
 	return c.transport.Close()
 }
 func (c *Client) Disconnect() error                   { return c.Close() }
@@ -387,11 +399,14 @@ func (c *Client) ListApps(ctx context.Context) ([]InstalledApp, error) {
 }
 
 type AppWatch struct {
-	ExecID string
-	client *Client
+	ExecID    string
+	client    *Client
+	callbacks *appCallbacks
 }
 
+// Stop ends the watch and drops the events its callbacks have not received yet.
 func (w *AppWatch) Stop(ctx context.Context) error {
+	w.callbacks.stop()
 	w.client.callbacks.Delete(w.ExecID)
 	return w.client.call(ctx, "unwatchApp", map[string]any{"execId": w.ExecID}, nil, 0)
 }
@@ -410,13 +425,14 @@ func (c *Client) MonitorApp(ctx context.Context, packageName string, callbacks A
 }
 func (c *Client) watch(ctx context.Context, command, packageName string, callbacks AppMonitorCallbacks, timeout time.Duration) (*AppWatch, error) {
 	id := control.ID()
-	c.callbacks.Store(id, &appCallbacks{on: callbacks})
+	watch := &AppWatch{id, c, &appCallbacks{on: callbacks}}
+	c.callbacks.Store(id, watch.callbacks)
 	err := c.call(ctx, command, map[string]any{"packageName": packageName, "execId": id}, nil, timeout)
 	if err != nil {
 		c.callbacks.Delete(id)
 		return nil, err
 	}
-	return &AppWatch{id, c}, nil
+	return watch, nil
 }
 func (c *Client) PlayOnMicrophone(ctx context.Context, path string, once ...bool) (*PlayOnMicrophoneResult, error) {
 	if path == "" {

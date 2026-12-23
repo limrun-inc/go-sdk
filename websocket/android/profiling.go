@@ -12,6 +12,7 @@ import (
 
 	"github.com/limrun-inc/go-sdk/internal/direct"
 	"github.com/limrun-inc/go-sdk/internal/proxy"
+	"github.com/limrun-inc/go-sdk/internal/pull"
 )
 
 // ErrAppProfilingUnavailable reports that the instance answered 404 to a memory
@@ -113,7 +114,8 @@ func (c *Client) HeapDump(ctx context.Context, localPath string, opts *HeapDumpO
 	}
 	// Two minutes for Android to write the file, and as long again to download it.
 	return c.profileApp(ctx, "heapDump", "heap", bundleID, 240, func(res *http.Response) error {
-		return direct.Save(res, localPath)
+		defer res.Body.Close()
+		return pull.WriteFile(res.Body, localPath)
 	})
 }
 

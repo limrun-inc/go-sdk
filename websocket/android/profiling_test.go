@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -165,5 +166,46 @@ func TestMonitorAppReportsEveryEventInOrderUntilStopped(t *testing.T) {
 	}
 	if len(events) != 0 {
 		t.Fatalf("event %q after the app exited", <-events)
+	}
+}
+
+func TestDumpHeapKeepsAnEarlierFileWhenTheTransferBreaks(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		_, _ = io.WriteString(w, "JAVA PROFILE")
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "heap.hprof")
+	if err := os.WriteFile(path, []byte("earlier"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := DumpHeap(context.Background(), srv.URL, "t", path, nil); err == nil {
+		t.Fatal("a cut-off heap dump was saved without an error")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "earlier" || len(entries) != 1 {
+		t.Fatalf("file = %q among %d entries", got, len(entries))
+	}
+}
+
+func TestStopDropsEventsThatWaitForACallback(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	calls := make(chan int, 2)
+	callbacks := &appCallbacks{}
+	callbacks.deliver(slog.Default(), func(AppMonitorCallbacks) { close(entered); <-release; calls <- 1 })
+	callbacks.deliver(slog.Default(), func(AppMonitorCallbacks) { calls <- 2 })
+	<-entered
+	callbacks.stop()
+	close(release)
+	<-calls
+	callbacks.deliver(slog.Default(), func(AppMonitorCallbacks) { calls <- 3 })
+	select {
+	case call := <-calls:
+		t.Fatalf("event %d was delivered after stop", call)
+	case <-time.After(50 * time.Millisecond):
 	}
 }

@@ -131,11 +131,6 @@ func (c Client) Download(ctx context.Context, url, path string) error {
 	if err != nil {
 		return err
 	}
-	return Save(res, path)
-}
-
-// Save streams a response's body to a file and closes the body.
-func Save(res *http.Response, path string) error {
 	defer res.Body.Close()
 	f, err := os.Create(path) // #nosec G304 -- writes to the local path the caller asked to download into.
 	if err != nil {
