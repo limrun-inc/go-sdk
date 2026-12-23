@@ -49,6 +49,46 @@ type assetPending struct {
 	id, url string
 	done    chan error
 }
+
+// appCallbacks calls one watch's callbacks in the order its events arrived, off the read loop.
+type appCallbacks struct {
+	on      AppMonitorCallbacks
+	mu      sync.Mutex
+	queue   []func(AppMonitorCallbacks)
+	running bool
+}
+
+func (w *appCallbacks) deliver(logger *slog.Logger, event func(AppMonitorCallbacks)) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.queue = append(w.queue, event)
+	if w.running {
+		return
+	}
+	w.running = true
+	go func() {
+		for {
+			w.mu.Lock()
+			if len(w.queue) == 0 {
+				w.running = false
+				w.mu.Unlock()
+				return
+			}
+			next := w.queue[0]
+			w.queue = w.queue[1:]
+			w.mu.Unlock()
+			func() {
+				defer func() {
+					if p := recover(); p != nil {
+						logger.Error("app callback panicked", "panic", p)
+					}
+				}()
+				next(w.on)
+			}()
+		}
+	}()
+}
+
 type Client struct {
 	transport                  *control.Client
 	http                       direct.Client
@@ -137,28 +177,44 @@ func (c *Client) handleMessage(data json.RawMessage) bool {
 		ID     json.RawMessage `json:"id"`
 		ExecID string          `json:"execId"`
 		AppExitInfo
-		Logs    []string `json:"logs"`
-		URL     string   `json:"url"`
-		Result  string   `json:"result"`
-		Message string   `json:"message"`
+		Hang    *AppHangInfo `json:"hang"`
+		Logs    []string     `json:"logs"`
+		URL     string       `json:"url"`
+		Result  string       `json:"result"`
+		Message string       `json:"message"`
 	}
 	if json.Unmarshal(data, &msg) != nil {
 		return false
 	}
 	switch msg.Type {
-	case "appExit":
+	case "appExit", "monitorExit":
 		if msg.ExecID == "" || msg.PackageName == "" || msg.Reason == "" {
 			return true
 		}
-		if fn, ok := c.callbacks.LoadAndDelete(msg.ExecID); ok {
-			go func() {
-				defer func() {
-					if p := recover(); p != nil {
-						c.logger.Error("app callback panicked", "panic", p)
-					}
-				}()
-				fn.(LaunchAppExitCallback)(msg.Logs, msg.AppExitInfo)
-			}()
+		if watch, ok := c.callbacks.Load(msg.ExecID); ok {
+			// A one-shot watch reports appExit and a monitor monitorExit.
+			if msg.Type == "appExit" {
+				c.callbacks.Delete(msg.ExecID)
+			}
+			watch.(*appCallbacks).deliver(c.logger, func(on AppMonitorCallbacks) {
+				if on.OnExit != nil {
+					on.OnExit(msg.Logs, msg.AppExitInfo)
+				}
+			})
+		}
+		return true
+	case "appHang":
+		if msg.Hang == nil {
+			return true
+		}
+		if watch, ok := c.callbacks.Load(msg.ExecID); ok {
+			hang := *msg.Hang
+			hang.PackageName = msg.PackageName
+			watch.(*appCallbacks).deliver(c.logger, func(on AppMonitorCallbacks) {
+				if on.OnHang != nil {
+					on.OnHang(hang)
+				}
+			})
 		}
 		return true
 	case "assetResult":
@@ -303,10 +359,13 @@ func (c *Client) LaunchApp(ctx context.Context, packageName string, opts *Launch
 		if opts.Mode != "" {
 			params["mode"] = opts.Mode
 		}
-		if opts.OnExit != nil {
+		if opts.OnExit != nil || opts.OnHang != nil {
 			id = control.ID()
 			params["execId"] = id
-			c.callbacks.Store(id, opts.OnExit)
+			c.callbacks.Store(id, &appCallbacks{on: AppMonitorCallbacks{OnExit: opts.OnExit, OnHang: opts.OnHang}})
+		}
+		if opts.OnHang != nil {
+			params["hangs"] = true
 		}
 	}
 	r := LaunchAppResult{PackageName: packageName}
@@ -336,10 +395,23 @@ func (w *AppWatch) Stop(ctx context.Context) error {
 	w.client.callbacks.Delete(w.ExecID)
 	return w.client.call(ctx, "unwatchApp", map[string]any{"execId": w.ExecID}, nil, 0)
 }
+
+// WatchApp observes one exit. Use MonitorApp to keep observing across launches.
 func (c *Client) WatchApp(ctx context.Context, packageName string, onExit LaunchAppExitCallback) (*AppWatch, error) {
+	return c.watch(ctx, "watchApp", packageName, AppMonitorCallbacks{OnExit: onExit}, 0)
+}
+
+// MonitorApp reports every exit and main-thread hang of an app until its watch is stopped or the
+// connection drops, across relaunches. The app must be installed but does not need to be running
+// yet. Hangs are seen while the app is on screen. Instances that predate monitors fail the call
+// after 10 seconds.
+func (c *Client) MonitorApp(ctx context.Context, packageName string, callbacks AppMonitorCallbacks) (*AppWatch, error) {
+	return c.watch(ctx, "monitorApp", packageName, callbacks, 10*time.Second)
+}
+func (c *Client) watch(ctx context.Context, command, packageName string, callbacks AppMonitorCallbacks, timeout time.Duration) (*AppWatch, error) {
 	id := control.ID()
-	c.callbacks.Store(id, onExit)
-	err := c.call(ctx, "watchApp", map[string]any{"packageName": packageName, "execId": id}, nil, 0)
+	c.callbacks.Store(id, &appCallbacks{on: callbacks})
+	err := c.call(ctx, command, map[string]any{"packageName": packageName, "execId": id}, nil, timeout)
 	if err != nil {
 		c.callbacks.Delete(id)
 		return nil, err
