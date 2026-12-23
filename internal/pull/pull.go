@@ -93,14 +93,14 @@ func Save(body io.Reader, header http.Header, target string) (*Result, error) {
 		}
 		return &Result{Path: target, IsDirectory: true}, nil
 	}
-	if err := WriteFile(body, target); err != nil {
+	if err := WriteFile(body, target, 0o644); err != nil {
 		return nil, err
 	}
 	return &Result{Path: target}, nil
 }
 
 // WriteFile streams body to target. An earlier file stays as it was when the transfer fails.
-func WriteFile(body io.Reader, target string) error {
+func WriteFile(body io.Reader, target string, mode os.FileMode) error {
 	dir := filepath.Dir(target)
 	// #nosec G301 -- creates the parent folder of the caller's chosen pull destination.
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -118,8 +118,7 @@ func WriteFile(body io.Reader, target string) error {
 	if err != nil {
 		return err
 	}
-	// #nosec G302 -- gives the pulled file the usual mode of a downloaded file.
-	if err = os.Chmod(temp.Name(), 0o644); err != nil {
+	if err = os.Chmod(temp.Name(), mode); err != nil {
 		return err
 	}
 	return os.Rename(temp.Name(), target)

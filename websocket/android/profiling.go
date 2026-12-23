@@ -102,7 +102,8 @@ func (c *Client) MemoryReport(ctx context.Context, opts *MemoryReportOptions) (*
 // to. The app stops for about a second, longer with a large heap. Android allows
 // this for debuggable apps only.
 //
-// The file holds everything the app had in memory, such as tokens and user data.
+// The file holds everything the app had in memory, such as tokens and user data,
+// so only the current user may read it.
 //
 // It returns ErrAppProfilingUnavailable when the instance's runtime predates
 // this, and the instance's refusal otherwise: the app is not running or not
@@ -115,7 +116,7 @@ func (c *Client) HeapDump(ctx context.Context, localPath string, opts *HeapDumpO
 	// Two minutes for Android to write the file, and as long again to download it.
 	return c.profileApp(ctx, "heapDump", "heap", bundleID, 240, func(res *http.Response) error {
 		defer res.Body.Close()
-		return pull.WriteFile(res.Body, localPath)
+		return pull.WriteFile(res.Body, localPath, 0o600)
 	})
 }
 

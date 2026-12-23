@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -62,6 +63,9 @@ func TestDumpHeapSavesTheFile(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(path); string(data) != "JAVA PROFILE\x00\xff" {
 		t.Fatalf("file = %q", data)
+	}
+	if info, err := os.Stat(path); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Fatalf("file info = %v, %v, want mode 0600", info, err)
 	}
 	if want := []string{"/performance/heap {}"}; !reflect.DeepEqual(*requests, want) {
 		t.Fatalf("requests = %v, want %v", *requests, want)
