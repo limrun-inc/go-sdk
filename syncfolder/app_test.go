@@ -55,6 +55,98 @@ func TestArchiveStablePathAndUnsafeEntries(t *testing.T) {
 		t.Fatal("accepted traversal")
 	}
 }
+
+type archiveEntry struct {
+	name, content string
+	link          bool
+}
+
+func writeArchive(t *testing.T, archive string, entries []archiveEntry) {
+	t.Helper()
+	f, e := os.Create(archive)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer f.Close()
+	w := zip.NewWriter(f)
+	for _, entry := range entries {
+		header := &zip.FileHeader{Name: entry.name}
+		header.SetMode(0644)
+		if entry.link {
+			header.SetMode(os.ModeSymlink | 0777)
+		}
+		out, e := w.CreateHeader(header)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if _, e = out.Write([]byte(entry.content)); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if e = w.Close(); e != nil {
+		t.Fatal(e)
+	}
+}
+
+// d/up points at the bundle root, so out leaves the bundle only through it.
+var chainedLinks = []archiveEntry{
+	{name: "Payload/Evil.app/Info.plist", content: "plist"},
+	{name: "Payload/Evil.app/d/up", content: "..", link: true},
+	{name: "Payload/Evil.app/out", content: "d/up/..", link: true},
+}
+
+func TestArchiveRefusesEntriesBelowChainedSymlinks(t *testing.T) {
+	for name, below := range map[string]archiveEntry{
+		"file":      {name: "Payload/Evil.app/out/planted.txt", content: "planted"},
+		"directory": {name: "Payload/Evil.app/out/planted/"},
+		"symlink":   {name: "Payload/Evil.app/out/planted", content: "Info.plist", link: true},
+		"none":      {name: "Payload/Evil.app/other", content: "other"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			archive := filepath.Join(t.TempDir(), "app.ipa")
+			writeArchive(t, archive, []archiveEntry{{name: "Payload/Good.app/Info.plist", content: "plist"}})
+			good, e := ExtractAppArchiveToStablePath(archive)
+			if e != nil {
+				t.Fatal(e)
+			}
+			stableRoot := filepath.Dir(good.AppPath)
+			defer os.RemoveAll(stableRoot)
+			writeArchive(t, archive, append(append([]archiveEntry{}, chainedLinks...), below))
+			if _, e = ExtractAppArchiveToStablePath(archive); e == nil {
+				t.Fatal("accepted an archive whose links leave the bundle")
+			}
+			left, e := os.ReadDir(stableRoot)
+			if e != nil || len(left) != 0 {
+				t.Fatalf("refused archive left %v behind (%v)", left, e)
+			}
+		})
+	}
+}
+
+func TestArchiveKeepsSymlinksInsideBundle(t *testing.T) {
+	archive := filepath.Join(t.TempDir(), "app.ipa")
+	framework := "Payload/Linked.app/Frameworks/Lib.framework/"
+	writeArchive(t, archive, []archiveEntry{
+		{name: "Payload/Linked.app/Info.plist", content: "plist"},
+		{name: framework + "Lib", content: "Versions/Current/Lib", link: true},
+		{name: framework + "Versions/Current", content: "A", link: true},
+		{name: framework + "Versions/A/Lib", content: "binary"},
+		{name: framework + "Dangling", content: "missing", link: true},
+	})
+	app, e := ExtractAppArchiveToStablePath(archive)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer os.RemoveAll(filepath.Dir(app.AppPath))
+	extracted := filepath.Join(app.AppPath, "Frameworks", "Lib.framework")
+	if data, e := os.ReadFile(filepath.Join(extracted, "Lib")); e != nil || string(data) != "binary" {
+		t.Fatalf("link chain reads %q (%v)", data, e)
+	}
+	if link, e := os.Readlink(filepath.Join(extracted, "Dangling")); e != nil || link != "missing" {
+		t.Fatalf("dangling link reads %q (%v)", link, e)
+	}
+}
+
 func TestSeedReconstructionReusesShiftedBlocks(t *testing.T) {
 	seed := []byte("abcdefgh12345678ABCDEFGH87654321ijklmnopIJKLMNOPzz")
 	hash := sha256.Sum256(seed)
