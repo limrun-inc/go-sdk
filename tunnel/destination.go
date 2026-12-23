@@ -374,7 +374,7 @@ func (t *Destination) open(m ServerMessage) error {
 func (t *Destination) dial(m ServerMessage, kind SelectorKind, flow *destinationFlow) {
 	ctx, cancel := context.WithTimeout(flow.ctx, t.opts.ConnectTimeout)
 	defer cancel()
-	host := m.Host
+	hosts := []string{m.Host}
 	var dnsMs *int64
 	var conn net.Conn
 	var result TransportResult
@@ -382,18 +382,17 @@ func (t *Destination) dial(m ServerMessage, kind SelectorKind, flow *destination
 	if kind == SelectorKindDomain {
 		start := time.Now()
 		var addresses []net.IPAddr
-		addresses, err = net.DefaultResolver.LookupIPAddr(ctx, host)
+		addresses, err = net.DefaultResolver.LookupIPAddr(ctx, m.Host)
 		elapsed := time.Since(start).Milliseconds()
 		dnsMs = &elapsed
 		if err == nil {
-			host = ""
+			hosts = nil
 			for _, ip := range addresses {
 				if IsDialableResolvedAddress(ip.IP.String(), m.Port, t.routes) {
-					host = ip.IP.String()
-					break
+					hosts = append(hosts, ip.IP.String())
 				}
 			}
-			if host == "" {
+			if len(hosts) == 0 {
 				err = &codedError{"EBLOCKED", "all resolved addresses are blocked"}
 			}
 		}
@@ -405,7 +404,7 @@ func (t *Destination) dial(m ServerMessage, kind SelectorKind, flow *destination
 			protocol = "https"
 		}
 		var address string
-		conn, address, err = connectDestination(ctx, host, m.Host, m.Port, protocol)
+		conn, address, err = connectDestination(ctx, hosts, m.Host, m.Port, protocol)
 		elapsed := time.Since(start).Milliseconds()
 		result = TransportResult{Type: m.Transport.Type, RemoteAddress: address, ConnectMs: &elapsed, DNSMs: dnsMs}
 	}

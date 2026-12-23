@@ -2,6 +2,7 @@ package tunnel
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"golang.org/x/net/dns/dnsmessage"
 )
 
 func wsURL(s string) string { return "ws" + strings.TrimPrefix(s, "http") }
@@ -169,6 +171,94 @@ func TestDestinationCreditAndHalfClose(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 }
+func TestDestinationReachesANameWhoseServiceListensOnOneAddress(t *testing.T) {
+	// The service listens on 127.0.0.1 only, while the name resolves to ::1 first.
+	resolver := net.DefaultResolver
+	net.DefaultResolver = loopbackResolver()
+	defer func() { net.DefaultResolver = resolver }()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	port := listener.Addr().(*net.TCPAddr).Port
+	acks := make(chan ClientMessage, 1)
+	upgrader := websocket.Upgrader{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer ws.Close()
+		_, data, _ := ws.ReadMessage()
+		start, _ := DecodeClientMessage(data)
+		selectors, _ := ParseSelectors(start.SelectorValues, ValidateOptions{})
+		hash, _ := ConfigHashWithInspection(selectors, start.Inspection)
+		ready, _ := EncodeServerMessage(ServerMessage{Type: "ready", Version: Version, TunnelID: "tunnel-test", ConfigHash: hash, Selectors: SelectorReports(selectors)})
+		ws.WriteMessage(websocket.TextMessage, ready)
+		open, _ := EncodeServerMessage(ServerMessage{Type: "open", ConnID: 0, SelectorID: "selector-2", Host: "app.localhost", Port: port, Window: 2, Transport: TCPTransport()})
+		ws.WriteMessage(websocket.TextMessage, open)
+		if _, data, err = ws.ReadMessage(); err == nil {
+			ack, _ := DecodeClientMessage(data)
+			acks <- ack
+		}
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	tunnel, err := StartDestinationTCP(ctx, wsURL(server.URL), "token", DestinationOptions{Selectors: []string{fmt.Sprintf("localhost:%d", port), "app.localhost"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tunnel.Close()
+	select {
+	case ack := <-acks:
+		if ack.Type != "openOk" || ack.TransportResult.RemoteAddress != "127.0.0.1" {
+			t.Fatalf("the open was answered with %+v, want openOk from 127.0.0.1", ack)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
+
+// loopbackResolver answers every name with ::1 and 127.0.0.1, as macOS does for names under localhost.
+func loopbackResolver() *net.Resolver {
+	return &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
+		client, server := net.Pipe()
+		go func() {
+			defer server.Close()
+			// A pipe is no packet connection, so queries have the length prefix of DNS over TCP.
+			var length [2]byte
+			if _, err := io.ReadFull(server, length[:]); err != nil {
+				return
+			}
+			packed := make([]byte, binary.BigEndian.Uint16(length[:]))
+			if _, err := io.ReadFull(server, packed); err != nil {
+				return
+			}
+			var message dnsmessage.Message
+			if err := message.Unpack(packed); err != nil {
+				return
+			}
+			question := message.Questions[0]
+			header := dnsmessage.ResourceHeader{Name: question.Name, Type: question.Type, Class: question.Class}
+			message.Response, message.Additionals = true, nil
+			switch question.Type {
+			case dnsmessage.TypeA:
+				message.Answers = []dnsmessage.Resource{{Header: header, Body: &dnsmessage.AResource{A: [4]byte{127, 0, 0, 1}}}}
+			case dnsmessage.TypeAAAA:
+				message.Answers = []dnsmessage.Resource{{Header: header, Body: &dnsmessage.AAAAResource{AAAA: [16]byte{15: 1}}}}
+			}
+			answer, err := message.Pack()
+			if err != nil {
+				return
+			}
+			server.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(answer))), answer...))
+		}()
+		return client, nil
+	}}
+}
+
 func TestSingletonReconnectKeepsSession(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
