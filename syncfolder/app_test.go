@@ -59,6 +59,7 @@ func TestArchiveStablePathAndUnsafeEntries(t *testing.T) {
 type archiveEntry struct {
 	name, content string
 	link          bool
+	perm          os.FileMode
 }
 
 func writeArchive(t *testing.T, archive string, entries []archiveEntry) {
@@ -72,6 +73,9 @@ func writeArchive(t *testing.T, archive string, entries []archiveEntry) {
 	for _, entry := range entries {
 		header := &zip.FileHeader{Name: entry.name}
 		header.SetMode(0644)
+		if entry.perm != 0 {
+			header.SetMode(entry.perm)
+		}
 		if entry.link {
 			header.SetMode(os.ModeSymlink | 0777)
 		}
@@ -126,13 +130,22 @@ func TestArchiveRefusesChainedSymlinksLeavingBundle(t *testing.T) {
 func TestArchiveKeepsSymlinksInsideBundle(t *testing.T) {
 	archive := filepath.Join(t.TempDir(), "app.ipa")
 	framework := "Payload/Linked.app/Frameworks/Lib.framework/"
-	writeArchive(t, archive, []archiveEntry{
+	entries := []archiveEntry{
 		{name: "Payload/Linked.app/Info.plist", content: "plist"},
 		{name: framework + "Lib", content: "Versions/Current/Lib", link: true},
 		{name: framework + "Versions/Current", content: "A", link: true},
 		{name: framework + "Versions/A/Lib", content: "binary"},
 		{name: framework + "Dangling", content: "missing", link: true},
-	})
+		{name: "Payload/Linked.app/Locked/", perm: os.ModeDir | 0600},
+		{name: "Payload/Linked.app/Locked/data", content: "locked"},
+		{name: "Payload/Linked.app/IntoLocked", content: "Locked/data", link: true},
+		{name: "Payload/Linked.app/hop0", content: "Info.plist", link: true},
+	}
+	// More links in one chain than os.Root follows.
+	for hop := 1; hop <= 12; hop++ {
+		entries = append(entries, archiveEntry{name: fmt.Sprintf("Payload/Linked.app/hop%d", hop), content: fmt.Sprintf("hop%d", hop-1), link: true})
+	}
+	writeArchive(t, archive, entries)
 	app, e := ExtractAppArchiveToStablePath(archive)
 	if e != nil {
 		t.Fatal(e)
@@ -144,6 +157,11 @@ func TestArchiveKeepsSymlinksInsideBundle(t *testing.T) {
 	}
 	if link, e := os.Readlink(filepath.Join(extracted, "Dangling")); e != nil || link != "missing" {
 		t.Fatalf("dangling link reads %q (%v)", link, e)
+	}
+	for _, link := range []string{"IntoLocked", "hop12"} {
+		if _, e := os.Stat(filepath.Join(app.AppPath, link)); e != nil {
+			t.Fatalf("%s does not resolve: %v", link, e)
+		}
 	}
 }
 
