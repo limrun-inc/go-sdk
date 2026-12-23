@@ -79,7 +79,18 @@ type ExecOptions struct {
 	OnXctestEvent           func(XctestEvent)
 	Log                     func(level, message string)
 	Detached                bool
+	// InstanceEnded is asked while the event stream is failing. It returns why
+	// the instance ended, or "" while it is still running or its state is
+	// unknown. An answer ends the wait at once instead of after the give-up window.
+	InstanceEnded func(context.Context) (string, error)
 }
+
+// ExecInstanceEndedError reports that the instance ended while its event
+// stream was failing, so the execution is gone.
+type ExecInstanceEndedError struct{ Reason string }
+
+func (e *ExecInstanceEndedError) Error() string { return e.Reason }
+
 type ExecStreamLostError struct{ Cause error }
 
 func (e *ExecStreamLostError) Error() string { return e.Cause.Error() }
@@ -253,7 +264,7 @@ func (p *Process) run(ctx context.Context, request ExecRequest) {
 			return err
 		}
 		return nil
-	}, func(t time.Time) { deadSince = t })
+	}, func(t time.Time) { deadSince = t }, p.opts.InstanceEnded)
 	if err != nil {
 		if p.killed.Load() {
 			code = -1
@@ -262,8 +273,11 @@ func (p *Process) run(ctx context.Context, request ExecRequest) {
 			flag := true
 			result.TimedOut = &flag
 			reason := "timeout"
+			var ended *ExecInstanceEndedError
 			if errors.Is(err, stream.ErrClosed) {
 				reason = "stream-closed"
+			} else if errors.As(err, &ended) {
+				reason = "instance-ended"
 			} else if errors.Is(err, stream.ErrLost) || !deadSince.IsZero() {
 				reason = "stream-lost"
 			}
@@ -286,10 +300,10 @@ func status(code int) string {
 	}
 	return "FAILED"
 }
-func follow(ctx context.Context, h direct.Client, id string, failOnClientError bool, onEvent func(ExecLogEvent) error, onDead func(time.Time)) (int, error) {
+func follow(ctx context.Context, h direct.Client, id string, failOnClientError bool, onEvent func(ExecLogEvent) error, onDead func(time.Time), ended func(context.Context) (string, error)) (int, error) {
 	lastID := int64(-1)
 	code := 0
-	err := stream.Run(ctx, stream.Options{HTTPClient: h.HTTPClient, URL: strings.TrimRight(h.URL, "/") + "/exec/" + url.PathEscape(id) + "/events?follow=true", Token: h.Token, FailOnClientError: failOnClientError, OnDeadSince: onDead, OnEvent: func(e stream.Event) error {
+	err := stream.Run(ctx, stream.Options{HTTPClient: h.HTTPClient, URL: strings.TrimRight(h.URL, "/") + "/exec/" + url.PathEscape(id) + "/events?follow=true", Token: h.Token, FailOnClientError: failOnClientError, OnDeadSince: onDead, Ended: ended, OnEvent: func(e stream.Event) error {
 		if n, err := strconv.ParseInt(e.ID, 10, 64); err == nil {
 			if n <= lastID {
 				return nil
@@ -322,6 +336,10 @@ func follow(ctx context.Context, h direct.Client, id string, failOnClientError b
 	}
 	if errors.Is(err, stream.ErrClosed) {
 		err = &ExecStreamClosedError{}
+	}
+	var gone *stream.EndedError
+	if errors.As(err, &gone) {
+		err = &ExecInstanceEndedError{gone.Why}
 	}
 	return code, err
 }
@@ -379,7 +397,7 @@ func ObserveExecLogs(ctx context.Context, execID string, opts ExecOptions, logs 
 		return nil
 	}
 	if logs.Follow {
-		_, err := follow(ctx, h, execID, true, onEvent, nil)
+		_, err := follow(ctx, h, execID, true, onEvent, nil, nil)
 		return result, err
 	}
 	res, err := h.Do(ctx, http.MethodGet, strings.TrimRight(h.URL, "/")+"/exec/"+url.PathEscape(execID)+"/events?follow=false", nil, "", -1)

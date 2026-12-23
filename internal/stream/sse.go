@@ -26,8 +26,16 @@ func (e callbackError) Unwrap() error { return e.error }
 var ErrClosed = errors.New("server closed event stream (HTTP 204)")
 var ErrLost = errors.New("event stream kept failing for 300s without delivering events")
 
+// EndedError reports that the instance behind the stream ended, and why.
+type EndedError struct{ Why string }
+
+func (e *EndedError) Error() string { return e.Why }
+
 type Options struct {
-	FailOnClientError                  bool
+	FailOnClientError bool
+	// Ended is asked while the stream is failing. It returns why the instance
+	// ended, or "" while it is still running or its state is unknown.
+	Ended                              func(context.Context) (string, error)
 	HTTPClient                         *http.Client
 	URL, Token, LastEventID            string
 	OnEvent                            func(Event) error
@@ -202,6 +210,17 @@ func Run(ctx context.Context, opts Options) error {
 			deadSince = now
 		} else if now.Sub(deadSince) >= giveup {
 			return fmt.Errorf("%w: %v", ErrLost, err)
+		}
+		// A failing stream cannot tell a network outage from an instance that
+		// ended, so the instance's own record decides. A failed lookup says
+		// nothing and leaves the give-up clock in charge.
+		if opts.Ended != nil && !deadSince.IsZero() {
+			lookup, cancel := context.WithTimeout(ctx, 10*time.Second)
+			why, _ := opts.Ended(lookup)
+			cancel()
+			if why != "" {
+				return &EndedError{why}
+			}
 		}
 		if opts.OnDeadSince != nil {
 			opts.OnDeadSince(deadSince)
