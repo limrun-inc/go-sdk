@@ -2,6 +2,7 @@ package limrun
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -13,8 +14,8 @@ import (
 )
 
 // ProxyAllTraffic is the single domain entry of a proxy that takes all of an
-// instance's traffic instead of a list of domains. Only a macOS instance can
-// use such a proxy.
+// instance's supported traffic instead of a list of domains. On iOS this
+// covers HTTP and HTTPS clients that use the system proxy.
 const ProxyAllTraffic = "*"
 
 // ProxyService manages an organization's proxies. A proxy is a forward proxy of
@@ -158,4 +159,19 @@ func (r *ProxyService) Delete(ctx context.Context, organizationID, id string, op
 	}
 	options := slices.Concat(r.Options, []option.RequestOption{option.WithHeader("Accept", "*/*")}, opts)
 	return requestconfig.ExecuteNewRequest(ctx, http.MethodDelete, path, nil, nil, options...)
+}
+
+// ProxyFailureMessage returns the API's explanation when an instance could
+// not start its proxy. For a create with Wait set to false, check the
+// instance's Status.TerminationReason for "ProxyFailed" and read Status.ErrorMessage.
+func ProxyFailureMessage(err error) (string, bool) {
+	var response *Error
+	if !errors.As(err, &response) || response == nil || response.StatusCode != http.StatusUnprocessableEntity {
+		return "", false
+	}
+	var body struct{ Reason, Message string }
+	if json.Unmarshal([]byte(response.RawJSON()), &body) != nil || body.Reason != "ProxyFailed" || body.Message == "" {
+		return "", false
+	}
+	return body.Message, true
 }
