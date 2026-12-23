@@ -24,13 +24,15 @@ func IsTerminalDestinationTunnelError(err error) bool {
 type DestinationOptions struct {
 	// WebSocketDialer controls WebSocket connections. Nil uses the SDK default.
 	// A custom dialer controls its own proxy settings and must not be modified during use.
-	WebSocketDialer                                                    *websocket.Dialer
-	Selectors                                                          []string
-	Inspection                                                         *InspectionConfig
-	OnInspectionEvent                                                  func(InspectionEvent)
-	OnInspectionError                                                  func(error)
-	Window                                                             int
-	Name                                                               string
+	WebSocketDialer   *websocket.Dialer
+	Selectors         []string
+	Inspection        *InspectionConfig
+	OnInspectionEvent func(InspectionEvent)
+	OnInspectionError func(error)
+	Window            int
+	Name              string
+	// ResetsInactivityTimeout says whether data relayed through the tunnel resets the
+	// instance's inactivity timeout. Nil leaves it to the instance, which does not count it.
 	ResetsInactivityTimeout                                            *bool
 	MaxConnections, MaxPendingBytesPerConnection, MaxTotalPendingBytes int
 	// MaxBufferedBytes is retained for TypeScript option compatibility. Go writes
@@ -129,7 +131,7 @@ func StartDestinationTCP(ctx context.Context, remote, token string, opts Destina
 	t := &Destination{Inspection: inspection, ctx: ctx, cancel: cancel, ws: ws, flows: map[uint32]*destinationFlow{}, recentlyClosed: map[uint32]time.Time{}, done: make(chan struct{}), opts: opts, routes: selectors.Routes, state: connectionState{value: Connecting}}
 	interrupt := context.AfterFunc(handshakeCtx, func() { ws.Close() })
 	defer interrupt()
-	err = t.send(ClientMessage{Type: "start", Version: Version, SelectorValues: opts.Selectors, Inspection: inspection, Window: opts.Window, Name: opts.Name, SkipsInactivityReset: opts.ResetsInactivityTimeout != nil && !*opts.ResetsInactivityTimeout})
+	err = t.send(ClientMessage{Type: "start", Version: Version, SelectorValues: opts.Selectors, Inspection: inspection, Window: opts.Window, Name: opts.Name, ResetsInactivityTimeout: opts.ResetsInactivityTimeout})
 	if err != nil {
 		t.fail(err)
 		return nil, err
@@ -372,7 +374,7 @@ func (t *Destination) open(m ServerMessage) error {
 func (t *Destination) dial(m ServerMessage, kind SelectorKind, flow *destinationFlow) {
 	ctx, cancel := context.WithTimeout(flow.ctx, t.opts.ConnectTimeout)
 	defer cancel()
-	host := m.Host
+	hosts := []string{m.Host}
 	var dnsMs *int64
 	var conn net.Conn
 	var result TransportResult
@@ -380,18 +382,17 @@ func (t *Destination) dial(m ServerMessage, kind SelectorKind, flow *destination
 	if kind == SelectorKindDomain {
 		start := time.Now()
 		var addresses []net.IPAddr
-		addresses, err = net.DefaultResolver.LookupIPAddr(ctx, host)
+		addresses, err = net.DefaultResolver.LookupIPAddr(ctx, m.Host)
 		elapsed := time.Since(start).Milliseconds()
 		dnsMs = &elapsed
 		if err == nil {
-			host = ""
+			hosts = nil
 			for _, ip := range addresses {
 				if IsDialableResolvedAddress(ip.IP.String(), m.Port, t.routes) {
-					host = ip.IP.String()
-					break
+					hosts = append(hosts, ip.IP.String())
 				}
 			}
-			if host == "" {
+			if len(hosts) == 0 {
 				err = &codedError{"EBLOCKED", "all resolved addresses are blocked"}
 			}
 		}
@@ -403,7 +404,7 @@ func (t *Destination) dial(m ServerMessage, kind SelectorKind, flow *destination
 			protocol = "https"
 		}
 		var address string
-		conn, address, err = connectDestination(ctx, host, m.Host, m.Port, protocol)
+		conn, address, err = connectDestination(ctx, hosts, m.Host, m.Port, protocol)
 		elapsed := time.Since(start).Milliseconds()
 		result = TransportResult{Type: m.Transport.Type, RemoteAddress: address, ConnectMs: &elapsed, DNSMs: dnsMs}
 	}

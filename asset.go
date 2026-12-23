@@ -84,7 +84,7 @@ func (r *AssetService) GetOrNew(ctx context.Context, body AssetGetOrNewParams, o
 
 type Asset struct {
 	ID string `json:"id" api:"required"`
-	// Any of "App", "Keychain", "MacOSSnapshot", "WindowsSnapshot".
+	// Any of "App", "Keychain", "MacOSSnapshot", "WindowsSnapshot", "ChromeSnapshot".
 	Kind AssetKind `json:"kind" api:"required"`
 	Name string    `json:"name" api:"required"`
 	// Human-readable display name for the asset. If not set, the name should be used.
@@ -175,6 +175,7 @@ const (
 	AssetKindKeychain        AssetKind = "Keychain"
 	AssetKindMacOSSnapshot   AssetKind = "MacOSSnapshot"
 	AssetKindWindowsSnapshot AssetKind = "WindowsSnapshot"
+	AssetKindChromeSnapshot  AssetKind = "ChromeSnapshot"
 )
 
 // Deprecated: alias of platform, always mirrors it. Use platform instead.
@@ -200,7 +201,7 @@ const (
 
 type AssetGetOrNewResponse struct {
 	ID string `json:"id" api:"required"`
-	// Any of "App", "Keychain", "MacOSSnapshot", "WindowsSnapshot".
+	// Any of "App", "Keychain", "MacOSSnapshot", "WindowsSnapshot", "ChromeSnapshot".
 	Kind              AssetGetOrNewResponseKind `json:"kind" api:"required"`
 	Name              string                    `json:"name" api:"required"`
 	SignedDownloadURL string                    `json:"signedDownloadUrl" api:"required"`
@@ -239,6 +240,7 @@ const (
 	AssetGetOrNewResponseKindKeychain        AssetGetOrNewResponseKind = "Keychain"
 	AssetGetOrNewResponseKindMacOSSnapshot   AssetGetOrNewResponseKind = "MacOSSnapshot"
 	AssetGetOrNewResponseKindWindowsSnapshot AssetGetOrNewResponseKind = "WindowsSnapshot"
+	AssetGetOrNewResponseKindChromeSnapshot  AssetGetOrNewResponseKind = "ChromeSnapshot"
 )
 
 type AssetGetOrNewResponsePlatform string
@@ -275,7 +277,7 @@ type AssetListParams struct {
 	NamePrefixFilter param.Opt[string] `query:"namePrefixFilter,omitzero" json:"-"`
 	// Filters assets by kind.
 	//
-	// Any of "App", "Keychain", "MacOSSnapshot", "WindowsSnapshot".
+	// Any of "App", "Keychain", "MacOSSnapshot", "WindowsSnapshot", "ChromeSnapshot".
 	KindFilter AssetListParamsKindFilter `query:"kindFilter,omitzero" json:"-"`
 	paramObj
 }
@@ -296,6 +298,7 @@ const (
 	AssetListParamsKindFilterKeychain        AssetListParamsKindFilter = "Keychain"
 	AssetListParamsKindFilterMacOSSnapshot   AssetListParamsKindFilter = "MacOSSnapshot"
 	AssetListParamsKindFilterWindowsSnapshot AssetListParamsKindFilter = "WindowsSnapshot"
+	AssetListParamsKindFilterChromeSnapshot  AssetListParamsKindFilter = "ChromeSnapshot"
 )
 
 type AssetGetParams struct {

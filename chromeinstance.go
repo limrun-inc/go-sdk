@@ -16,13 +16,15 @@ import (
 	"github.com/limrun-inc/go-sdk/packages/pagination"
 	"github.com/limrun-inc/go-sdk/packages/param"
 	"github.com/limrun-inc/go-sdk/packages/respjson"
+	"github.com/limrun-inc/go-sdk/session"
 )
 
 // ChromeInstanceService contains methods and other services that help with
 // interacting with the limrun API.
 //
-// A Chrome instance is one Chrome browser on Linux. Scripts drive it through
-// the DevTools protocol at `<Status.APIURL>/cdp`.
+// A Chrome instance is one Chrome browser on Linux. CreateClient returns a
+// client that drives its screen, records it and opens URLs; scripts drive the
+// browser itself through the DevTools protocol at `<Status.APIURL>/cdp`.
 //
 // Note, unlike clients, this service does not read variables from the environment
 // automatically. You should not instantiate this service directly, and instead use
@@ -42,6 +44,9 @@ func NewChromeInstanceService(opts ...option.RequestOption) (r ChromeInstanceSer
 
 // Create a Chrome instance
 func (r *ChromeInstanceService) New(ctx context.Context, params ChromeInstanceNewParams, opts ...option.RequestOption) (res *ChromeInstance, err error) {
+	if params.Spec.Proxy, err = residentialProxyRequest(params.Spec.ResidentialProxy, params.Spec.Proxy, params.Spec.Tunnel, params.Spec.ProxyCountry); err != nil {
+		return nil, err
+	}
 	opts = slices.Concat(r.Options, opts)
 	path := "v1/chrome_instances"
 	err = requestconfig.ExecuteNewRequest(ctx, http.MethodPost, path, params, &res, opts...)
@@ -168,12 +173,28 @@ type ChromeInstanceSpec struct {
 	HardTimeout string `json:"hardTimeout" format:"duration"`
 	// Current effective permissions. Present on live GETs; historical records may omit it.
 	Role ChromeInstanceSpecRole `json:"role"`
+	// The private tunnel the instance named at create.
+	Tunnel string `json:"tunnel"`
+	// The proxy the instance named at create, as recorded then. The browser sends
+	// these domains through this proxy for the instance's whole life.
+	Proxy ChromeInstanceSpecProxy `json:"proxy"`
+	// The instance sends its traffic through the residential proxy Limrun runs. It
+	// then reports no Proxy: that proxy is not one of the organization's.
+	ResidentialProxy bool `json:"residentialProxy"`
+	// The country the residential proxy exits in for this instance: the one its
+	// create named, or the one chosen for the site it runs on. Empty on any other
+	// instance, before the instance is placed, and where no choice is offered.
+	ProxyCountry string `json:"proxyCountry"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
 		InactivityTimeout respjson.Field
 		Region            respjson.Field
 		HardTimeout       respjson.Field
 		Role              respjson.Field
+		Tunnel            respjson.Field
+		Proxy             respjson.Field
+		ResidentialProxy  respjson.Field
+		ProxyCountry      respjson.Field
 		ExtraFields       map[string]respjson.Field
 		raw               string
 	} `json:"-"`
@@ -182,6 +203,30 @@ type ChromeInstanceSpec struct {
 // Returns the unmodified JSON received from the API
 func (r ChromeInstanceSpec) RawJSON() string { return r.JSON.raw }
 func (r *ChromeInstanceSpec) UnmarshalJSON(data []byte) error {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+type ChromeInstanceSpecProxy struct {
+	// The proxy's ID. A proxy made again under the same name is another proxy.
+	ID string `json:"id" api:"required"`
+	// The name the instance was created with.
+	Name string `json:"name" api:"required"`
+	// The proxy's domains when the instance was created. A proxy that takes all
+	// traffic has the single entry `*`.
+	Domains []string `json:"domains" api:"required"`
+	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
+	JSON struct {
+		ID          respjson.Field
+		Name        respjson.Field
+		Domains     respjson.Field
+		ExtraFields map[string]respjson.Field
+		raw         string
+	} `json:"-"`
+}
+
+// Returns the unmodified JSON received from the API
+func (r ChromeInstanceSpecProxy) RawJSON() string { return r.JSON.raw }
+func (r *ChromeInstanceSpecProxy) UnmarshalJSON(data []byte) error {
 	return apijson.UnmarshalRoot(data, r)
 }
 
@@ -229,6 +274,9 @@ type ChromeInstanceStatus struct {
 	// A control token for this instance. Grants runtime access and reads, but cannot
 	// create, update, or delete instance records.
 	Token string `json:"token"`
+	// The profile save the instance runs when it terminates, under spec.snapshot.key.
+	// Absent until the instance is deleted.
+	Snapshot ChromeInstanceStatusSnapshot `json:"snapshot"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
 		State                respjson.Field
@@ -238,9 +286,26 @@ type ChromeInstanceStatus struct {
 		StreamToken          respjson.Field
 		TerminationReason    respjson.Field
 		Token                respjson.Field
+		Snapshot             respjson.Field
 		ExtraFields          map[string]respjson.Field
 		raw                  string
 	} `json:"-"`
+}
+
+// ChromeInstanceStatusSnapshot is the profile save a Chrome instance runs when it
+// terminates.
+type ChromeInstanceStatusSnapshot struct {
+	// The save requested at termination. Absent until the instance is deleted.
+	Save *ChromeInstanceStatusSnapshotSave `json:"save,omitempty"`
+}
+
+type ChromeInstanceStatusSnapshotSave struct {
+	// Known values: "requested", "quiescing", "archiving", "uploading",
+	// "published", "skipped", "failed", "timed_out". New values may be added over
+	// time.
+	Phase   string `json:"phase"`
+	Reason  string `json:"reason,omitempty"`
+	Message string `json:"message,omitempty"`
 }
 
 // Returns the unmodified JSON received from the API
@@ -310,6 +375,12 @@ type ChromeInstanceNewParamsSpec struct {
 	// Omitting this value or passing a non-positive duration uses the organization's
 	// Chrome default.
 	InactivityTimeout param.Opt[string] `json:"inactivityTimeout,omitzero" format:"duration"`
+	// The BCP 47 language tag the browser uses for its interface and asks pages for,
+	// such as de-DE. Omit to keep en-US.
+	Locale param.Opt[string] `json:"locale,omitzero"`
+	// The IANA time zone the browser and its pages run in, such as Europe/Berlin.
+	// Omit to keep UTC.
+	Timezone param.Opt[string] `json:"timezone,omitzero"`
 	// Where the instance will be created: a region name, a region group name, or a
 	// pipe-separated, ordered list of regions, each tried first in that order. If not
 	// given, the region is decided based on scheduling clues (client IP) and
@@ -325,6 +396,10 @@ type ChromeInstanceNewParamsSpec struct {
 	// an explicit location or non-empty ClientIP, routing uses the request's
 	// geolocated coordinates, then the connecting client IP.
 	Clues []ChromeInstanceNewParamsSpecClue `json:"clues,omitzero"`
+	// Extensions the browser loads before the instance turns ready, at most 10. Each
+	// is a zip of an unpacked Manifest V3 extension, the folder that holds
+	// manifest.json. Upload it as an asset, or give a URL to download it from.
+	InitialAssets []ChromeInstanceNewParamsSpecInitialAsset `json:"initialAssets,omitzero"`
 	// Restricts scheduling to regions in the given jurisdiction. Unlike region, this
 	// is a hard constraint: the request never overflows to a region outside the
 	// jurisdiction and fails when no region in the jurisdiction has capacity. A region
@@ -335,6 +410,50 @@ type ChromeInstanceNewParamsSpec struct {
 	Jurisdiction string `json:"jurisdiction,omitzero"`
 	// Inline instance role. Omit for the organization's compatibility default.
 	Role ChromeInstanceNewParamsSpecRole `json:"role,omitzero"`
+	// Names a private tunnel, created in the console (Network) or the API, that
+	// serves this instance. Creation fails while no connector (`lim tunnel run`)
+	// holds it, and the instance becomes ready only after the tunnel attaches. The
+	// browser then reaches the tunnel's destinations through it.
+	Tunnel param.Opt[string] `json:"tunnel,omitzero"`
+	// Names one of the organization's proxies, created in the console (Network) or
+	// with `client.Proxies.New`. The browser sends the proxy's domains through it
+	// for the instance's whole life; domains added later apply to new instances
+	// only. A proxy that takes all traffic carries every connection the browser
+	// opens. An instance takes a tunnel or a proxy, not both.
+	Proxy param.Opt[string] `json:"proxy,omitzero"`
+	// ResidentialProxy sends the browser's traffic through a residential proxy that
+	// Limrun runs, so sites see a residential address instead of a datacenter one.
+	// Every connection the browser opens goes through it for the instance's whole
+	// life. If the proxy cannot carry a connection it fails, and never falls back
+	// to a direct one. Limrun enables this per organization; elsewhere the create
+	// is refused. It cannot be combined with Proxy or Tunnel. New sends it as the
+	// proxy value an older API refuses.
+	ResidentialProxy bool `json:"-"`
+	// ProxyCountry is the country the residential proxy exits in, as an uppercase
+	// ISO 3166-1 alpha-2 code such as "DE". Only with ResidentialProxy. Leave it
+	// out for the country closest to the hardware the instance is placed on. A
+	// country that is not offered there is refused, never replaced by another; the
+	// instance reports the effective one in Spec.ProxyCountry.
+	ProxyCountry param.Opt[string] `json:"-"`
+	// HTTP headers the instance adds, next to `Limrun-Instance-Id`, to every
+	// inspected request it sends through a tunnel, so a service behind one shared
+	// tunnel can tell instances apart. The network capture shows them, so do not put
+	// secrets here: use TunnelHeadersFromSecret for those.
+	TunnelHeaders map[string]string `json:"tunnelHeaders,omitzero"`
+	// Headers every inspected tunnel request carries, read from the organization's
+	// secrets instead of given as values: header names mapped to secret TIDs or
+	// `name/<exact-name>`. The instance reads each secret with its own role's
+	// permissions when it starts and keeps the value in memory; Limrun APIs never
+	// receive it. Together with TunnelHeaders, at most 16.
+	TunnelHeadersFromSecret map[string]string `json:"tunnelHeadersFromSecret,omitzero"`
+	// The size of the browser's screen in pixels. Both sides are even numbers from 320
+	// to 3840. Omit to keep 1280x800.
+	Screen ChromeInstanceNewParamsSpecScreen `json:"screen,omitzero"`
+	// The browser profile to restore before the instance turns ready, and to save
+	// when it terminates: cookies, site storage, saved logins and preferences. A
+	// profile is an asset of kind ChromeSnapshot, so Role must let the instance read
+	// the names it restores and create, upload and update the key it saves.
+	Snapshot ChromeInstanceNewParamsSpecSnapshot `json:"snapshot,omitzero"`
 	paramObj
 }
 
@@ -350,6 +469,71 @@ func init() {
 	apijson.RegisterFieldValidator[ChromeInstanceNewParamsSpec](
 		"jurisdiction", "us", "eu", "as",
 	)
+}
+
+// The properties Kind, Source are required.
+type ChromeInstanceNewParamsSpecInitialAsset struct {
+	// Any of "Extension".
+	Kind string `json:"kind,omitzero" api:"required"`
+	// Any of "URL", "AssetName", "AssetID".
+	Source    string            `json:"source,omitzero" api:"required"`
+	AssetID   param.Opt[string] `json:"assetId,omitzero"`
+	AssetName param.Opt[string] `json:"assetName,omitzero"`
+	URL       param.Opt[string] `json:"url,omitzero"`
+	paramObj
+}
+
+func (r ChromeInstanceNewParamsSpecInitialAsset) MarshalJSON() (data []byte, err error) {
+	type shadow ChromeInstanceNewParamsSpecInitialAsset
+	return param.MarshalObject(r, (*shadow)(&r))
+}
+func (r *ChromeInstanceNewParamsSpecInitialAsset) UnmarshalJSON(data []byte) error {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+func init() {
+	apijson.RegisterFieldValidator[ChromeInstanceNewParamsSpecInitialAsset](
+		"kind", "Extension",
+	)
+	apijson.RegisterFieldValidator[ChromeInstanceNewParamsSpecInitialAsset](
+		"source", "URL", "AssetName", "AssetID",
+	)
+}
+
+// The size of the browser's screen in pixels.
+//
+// The properties Height, Width are required.
+type ChromeInstanceNewParamsSpecScreen struct {
+	Height int64 `json:"height" api:"required"`
+	Width  int64 `json:"width" api:"required"`
+	paramObj
+}
+
+func (r ChromeInstanceNewParamsSpecScreen) MarshalJSON() (data []byte, err error) {
+	type shadow ChromeInstanceNewParamsSpecScreen
+	return param.MarshalObject(r, (*shadow)(&r))
+}
+func (r *ChromeInstanceNewParamsSpecScreen) UnmarshalJSON(data []byte) error {
+	return apijson.UnmarshalRoot(data, r)
+}
+
+type ChromeInstanceNewParamsSpecSnapshot struct {
+	// Asset name the profile is saved under when the instance terminates, and
+	// restored from when RestoreKeys is empty.
+	Key param.Opt[string] `json:"key,omitzero"`
+	// Names to restore from, tried in order: the exact name first, then the newest
+	// name starting with it. A profile saved by a later Chromium is skipped for the
+	// next name.
+	RestoreKeys []string `json:"restoreKeys,omitzero"`
+	paramObj
+}
+
+func (r ChromeInstanceNewParamsSpecSnapshot) MarshalJSON() (data []byte, err error) {
+	type shadow ChromeInstanceNewParamsSpecSnapshot
+	return param.MarshalObject(r, (*shadow)(&r))
+}
+func (r *ChromeInstanceNewParamsSpecSnapshot) UnmarshalJSON(data []byte) error {
+	return apijson.UnmarshalRoot(data, r)
 }
 
 type ChromeInstanceNewParamsSpecRole struct {
@@ -472,4 +656,28 @@ type ChromeInstanceUpdateParamsSpecRole struct {
 func (r ChromeInstanceUpdateParamsSpecRole) MarshalJSON() ([]byte, error) {
 	type shadow ChromeInstanceUpdateParamsSpecRole
 	return param.MarshalObject(r, (*shadow)(&r))
+}
+
+// ListRecordings lists the instance's persisted screen recordings, also after
+// it ends, until each expires.
+func (r *ChromeInstanceService) ListRecordings(ctx context.Context, id string, opts ...option.RequestOption) ([]session.Artifact, error) {
+	return r.listSessionArtifacts(ctx, id, session.Recording, opts...)
+}
+
+// ListAppLogs lists the instance's persisted console captures, each a JSONL
+// file of LogLines, until each expires.
+func (r *ChromeInstanceService) ListAppLogs(ctx context.Context, id string, opts ...option.RequestOption) ([]session.Artifact, error) {
+	return r.listSessionArtifacts(ctx, id, session.AppLog, opts...)
+}
+
+// ListNetworkLogs lists the instance's persisted network captures, each a
+// HAR, until each expires.
+func (r *ChromeInstanceService) ListNetworkLogs(ctx context.Context, id string, opts ...option.RequestOption) ([]session.Artifact, error) {
+	return r.listSessionArtifacts(ctx, id, session.NetworkLog, opts...)
+}
+
+func (r *ChromeInstanceService) listSessionArtifacts(ctx context.Context, id string, kind session.ArtifactKind, opts ...option.RequestOption) (res []session.Artifact, err error) {
+	opts = append(opts, option.WithQuery("kind", string(kind)))
+	err = requestconfig.ExecuteNewRequest(ctx, http.MethodGet, "v1/chrome_instances/"+url.PathEscape(id)+"/session_artifacts", nil, &res, slices.Concat(r.Options, opts)...)
+	return
 }

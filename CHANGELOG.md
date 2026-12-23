@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.34.0](https://github.com/limrun-inc/go-sdk/compare/v0.33.0...v0.34.0) (2026-12-21)
+
+
+### Features
+
+* choose the residential proxy's exit country ([#143](https://github.com/limrun-inc/go-sdk/issues/143)) ([759ba89](https://github.com/limrun-inc/go-sdk/commit/759ba8996d8219f6cda9b976c0d9c04597a71937))
+* **chrome:** capture the browser's console and network ([#150](https://github.com/limrun-inc/go-sdk/issues/150)) ([26fa44d](https://github.com/limrun-inc/go-sdk/commit/26fa44d81f1d461c3a5f02badcfeedc26a70607b))
+* **chrome:** drive a Chrome instance's screen and open URLs ([#147](https://github.com/limrun-inc/go-sdk/issues/147)) ([b25db12](https://github.com/limrun-inc/go-sdk/commit/b25db12ca97cc04427614d0e7a4bab0265b90362))
+* **chrome:** keep a browser profile between instances ([#152](https://github.com/limrun-inc/go-sdk/issues/152)) ([59307dd](https://github.com/limrun-inc/go-sdk/commit/59307dd98590846776e6dafb66e2b41b64206f24))
+* **chrome:** move files in and out of the browser's folder ([#148](https://github.com/limrun-inc/go-sdk/issues/148)) ([ddf21ee](https://github.com/limrun-inc/go-sdk/commit/ddf21eeb0269976069d759023ba8db832cae9f57))
+* **chrome:** proxies and a tunnel to localhost ([#151](https://github.com/limrun-inc/go-sdk/issues/151)) ([9e44be3](https://github.com/limrun-inc/go-sdk/commit/9e44be3036512fddc8ab43134cdf02eb7a8d5cb5))
+* **chrome:** screen size, locale, timezone and extensions at create ([#149](https://github.com/limrun-inc/go-sdk/issues/149)) ([ee81d43](https://github.com/limrun-inc/go-sdk/commit/ee81d43faa3006987cf1541a0ff9cb4e7f97c6a3))
+* send an iOS simulator's proxied traffic through a residential proxy that Limrun runs ([#140](https://github.com/limrun-inc/go-sdk/issues/140)) ([ee3aacb](https://github.com/limrun-inc/go-sdk/commit/ee3aacb6eaba6b148aa7862f7c87a3cba5b65ea6))
+* the residential proxy and a proxy for all traffic on Android ([#144](https://github.com/limrun-inc/go-sdk/issues/144)) ([13944c6](https://github.com/limrun-inc/go-sdk/commit/13944c6eb044562fcea22e49fe9545822fefbd0f))
+
+
+### Bug Fixes
+
+* **tunnel:** send ResetsInactivityTimeout whenever the caller sets it ([#154](https://github.com/limrun-inc/go-sdk/issues/154)) ([da7e5d7](https://github.com/limrun-inc/go-sdk/commit/da7e5d772eebae3244ce89177367dca0fb741093))
+
+
+### Documentation
+
+* an iOS instance takes a proxy of your own through the simulator's system proxy ([#142](https://github.com/limrun-inc/go-sdk/issues/142)) ([b905888](https://github.com/limrun-inc/go-sdk/commit/b9058885a261b8cf0ed452f7f26744605392260d))
+* say that an iOS instance takes the residential proxy, not a proxy of your own ([#141](https://github.com/limrun-inc/go-sdk/issues/141)) ([7a933b5](https://github.com/limrun-inc/go-sdk/commit/7a933b53b87f39359b48c4fffd721a08727ffcfc))
+* **windows:** say which .exe installers run silently and which install as portable apps ([#138](https://github.com/limrun-inc/go-sdk/issues/138)) ([24eecc8](https://github.com/limrun-inc/go-sdk/commit/24eecc8a9b61a8a075e4fd2264973327a5b8a830))
+
 ## [0.33.0](https://github.com/limrun-inc/go-sdk/compare/v0.32.0...v0.33.0) (2026-12-16)
 
 

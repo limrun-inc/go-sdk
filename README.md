@@ -34,7 +34,7 @@ Or to pin the version:
 <!-- x-release-please-start-version -->
 
 ```sh
-go get -u 'github.com/limrun-inc/go-sdk@v0.33.0'
+go get -u 'github.com/limrun-inc/go-sdk@v0.34.0'
 ```
 
 <!-- x-release-please-end -->
@@ -403,9 +403,55 @@ fmt.Println(chrome.Status.State, chrome.Status.APIURL)
 err = client.ChromeInstances.Delete(ctx, chrome.Metadata.ID)
 ```
 
-Scripts drive the browser through the DevTools protocol: connect a WebSocket to
-`<Status.APIURL>/cdp`, using `wss` in place of `https`, and send `Status.Token`
-as a Bearer `Authorization` header.
+`ChromeInstances.CreateClient` returns a client from the `chrome` package that
+opens a URL in the browser's first tab, takes screenshots, clicks, types,
+presses keys, scrolls and drags on the browser's screen, and records it:
+
+```go
+browser, err := client.ChromeInstances.CreateClient(*chrome)
+if err != nil {
+	panic(err)
+}
+defer browser.Close()
+if err := browser.OpenURL(ctx, "https://example.com", nil); err != nil {
+	panic(err)
+}
+jpeg, err := browser.Screenshot(ctx)
+```
+
+The client also captures the browser's console and network. Pages can notice a
+capture, so the browser runs without one until a client starts it. A network
+capture reads each request from the browser, so HTTPS needs no certificate, and
+streams HAR entries as a tunnel's inspection stream does:
+
+```go
+if _, err := browser.StartNetworkCapture(ctx, &chrome.NetworkCaptureOptions{
+	Persist:   &chrome.PersistOption{},
+	BodyLimit: 1 << 20,
+}); err != nil {
+	panic(err)
+}
+stream, err := browser.StreamNetworkCapture(ctx, tunnel.InspectionStreamOptions{
+	OnEvent: func(e tunnel.InspectionEvent) {
+		if e.Type == "complete" {
+			fmt.Println(e.Complete["request"].(map[string]any)["url"])
+		}
+	},
+})
+if err != nil {
+	panic(err)
+}
+// ... drive the browser ...
+stream.Close()
+err = browser.StopNetworkCapture(ctx) // Uploads the HAR; list it with ChromeInstances.ListNetworkLogs.
+```
+
+`StartAppLogCapture`, `StreamAppLogCapture` and `StopAppLogCapture` do the same
+for the console, and `ChromeInstances.ListAppLogs` lists persisted captures.
+
+Scripts drive the browser itself through the DevTools protocol: connect a
+WebSocket to `<Status.APIURL>/cdp`, using `wss` in place of `https`, and send
+`Status.Token` as a Bearer `Authorization` header.
 
 ### Send an instance's traffic through your own proxy
 
@@ -454,7 +500,7 @@ What that covers on a Mac:
 
 ### Send an instance's traffic through a residential proxy that Limrun runs
 
-Without a provider of your own, an instance on any platform can use
+Without a provider of your own, a Mac, iOS simulator, Android device, Windows guest or Chrome instance can use
 Limrun's, for organizations it is enabled for. A Mac sends all its traffic through it:
 
 ```go
@@ -468,7 +514,7 @@ UDP other than DNS is dropped, DNS lookups still leave from Limrun, and the Mac 
 the proxy cannot carry a connection, it fails: nothing falls back to a direct connection. It
 cannot be combined with `Proxy` or `Tunnel`, and the instance reports `Spec.ResidentialProxy`.
 
-`ProxyCountry` names the country it exits in, on every platform:
+`ProxyCountry` names the country it exits in for a managed proxy:
 
 ```go
 Spec: limrun.MacosInstanceNewParamsSpec{ResidentialProxy: true, ProxyCountry: limrun.String("DE")},

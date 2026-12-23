@@ -309,9 +309,9 @@ func TestTheResidentialProxysCountryRidesInTheProxyValue(t *testing.T) {
 	}
 }
 
-// Android and Windows creates ask for the residential proxy and its country
-// the same way as macOS and iOS, and Windows names a proxy of your own.
-func TestAndroidAndWindowsAskForProxiesLikeTheOtherPlatforms(t *testing.T) {
+// An Android create asks for the residential proxy and its country the same way
+// as macOS and iOS.
+func TestAndroidAsksForTheResidentialProxyLikeTheOtherPlatforms(t *testing.T) {
 	var bodies []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -328,21 +328,78 @@ func TestAndroidAndWindowsAskForProxiesLikeTheOtherPlatforms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	windows, err := client.WindowsInstances.New(ctx, limrun.WindowsInstanceNewParams{Spec: limrun.WindowsInstanceNewParamsSpec{ResidentialProxy: true}})
+	if want := []string{`{"spec":{"proxy":"limrun/residential/DE"}}`}; strings.Join(bodies, "|") != strings.Join(want, "|") {
+		t.Errorf("creates sent %v, want %v", bodies, want)
+	}
+	if !android.Spec.ResidentialProxy || android.Spec.ProxyCountry != "DE" {
+		t.Errorf("reported %s", android.Spec.RawJSON())
+	}
+	if _, err := client.AndroidInstances.New(ctx, limrun.AndroidInstanceNewParams{Spec: limrun.AndroidInstanceNewParamsSpec{Proxy: limrun.String("mine"), ProxyCountry: limrun.String("DE")}}); err == nil || len(bodies) != 1 {
+		t.Errorf("a country on a proxy of your own was sent: %v, %v", err, bodies)
+	}
+}
+
+// A Chrome create asks for the residential proxy and its country the same way
+// as the other platforms, and a browser's own proxy rides in the same field.
+func TestChromeAsksForTheResidentialProxyLikeTheOtherPlatforms(t *testing.T) {
+	var bodies []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, strings.TrimSpace(string(body)))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"metadata":{"id":"chrome_1","createdAt":"2026-12-01T10:00:00Z","organizationId":"org_1"},`+
+			`"spec":{"inactivityTimeout":"3m","region":"eu","proxy":{"id":"proxy_1","name":"office","domains":["*"]}},"status":{"state":"ready","token":"t"}}`)
+	}))
+	t.Cleanup(server.Close)
+	client := limrun.NewClient(option.WithAPIKey("org-key"), option.WithBaseURL(server.URL))
+	ctx := context.Background()
+
+	if _, err := client.ChromeInstances.New(ctx, limrun.ChromeInstanceNewParams{Spec: limrun.ChromeInstanceNewParamsSpec{ResidentialProxy: true, ProxyCountry: limrun.String("DE")}}); err != nil {
+		t.Fatal(err)
+	}
+	browser, err := client.ChromeInstances.New(ctx, limrun.ChromeInstanceNewParams{Spec: limrun.ChromeInstanceNewParamsSpec{Proxy: limrun.String("office")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{`{"spec":{"proxy":"limrun/residential/DE"}}`, `{"spec":{"proxy":"office"}}`}; strings.Join(bodies, "|") != strings.Join(want, "|") {
+		t.Errorf("creates sent %v, want %v", bodies, want)
+	}
+	if browser.Spec.Proxy.ID != "proxy_1" || browser.Spec.Proxy.Domains[0] != "*" {
+		t.Errorf("reported %s", browser.Spec.RawJSON())
+	}
+	if _, err := client.ChromeInstances.New(ctx, limrun.ChromeInstanceNewParams{Spec: limrun.ChromeInstanceNewParamsSpec{ResidentialProxy: true, Proxy: limrun.String("office")}}); err == nil || len(bodies) != 2 {
+		t.Errorf("the residential proxy with a proxy of your own was sent: %v, %v", err, bodies)
+	}
+}
+
+func TestWindowsAsksForManagedAndSavedProxies(t *testing.T) {
+	var bodies []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, strings.TrimSpace(string(body)))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"metadata":{"id":"i_1","createdAt":"2026-12-01T10:00:00Z","organizationId":"org_1"},`+
+			`"spec":{"inactivityTimeout":"3m","region":"eu","residentialProxy":true,"proxyCountry":"DE"},"status":{"state":"ready","token":"t"}}`)
+	}))
+	t.Cleanup(server.Close)
+	client := limrun.NewClient(option.WithAPIKey("org-key"), option.WithBaseURL(server.URL))
+	ctx := context.Background()
+
+	windows, err := client.WindowsInstances.New(ctx, limrun.WindowsInstanceNewParams{Spec: limrun.WindowsInstanceNewParamsSpec{ResidentialProxy: true, ProxyCountry: limrun.String("DE")}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := client.WindowsInstances.New(ctx, limrun.WindowsInstanceNewParams{Spec: limrun.WindowsInstanceNewParamsSpec{Proxy: limrun.String("mine")}}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{`{"spec":{"proxy":"limrun/residential/DE"}}`, `{"spec":{"proxy":"limrun/residential"}}`, `{"spec":{"proxy":"mine"}}`}
+	want := []string{`{"spec":{"proxy":"limrun/residential/DE"}}`, `{"spec":{"proxy":"mine"}}`}
 	if strings.Join(bodies, "|") != strings.Join(want, "|") {
 		t.Errorf("creates sent %v, want %v", bodies, want)
 	}
-	if !android.Spec.ResidentialProxy || android.Spec.ProxyCountry != "DE" || windows.Spec.ProxyCountry != "DE" {
-		t.Errorf("reported %s and %s", android.Spec.RawJSON(), windows.Spec.RawJSON())
+	if !windows.Spec.ResidentialProxy || windows.Spec.ProxyCountry != "DE" {
+		t.Errorf("reported %s", windows.Spec.RawJSON())
 	}
-	if _, err := client.WindowsInstances.New(ctx, limrun.WindowsInstanceNewParams{Spec: limrun.WindowsInstanceNewParamsSpec{Proxy: limrun.String("mine"), ProxyCountry: limrun.String("DE")}}); err == nil || len(bodies) != 3 {
+	if _, err := client.WindowsInstances.New(ctx, limrun.WindowsInstanceNewParams{Spec: limrun.WindowsInstanceNewParamsSpec{Proxy: limrun.String("mine"), ProxyCountry: limrun.String("DE")}}); err == nil || len(bodies) != 2 {
 		t.Errorf("a country on a proxy of your own was sent: %v, %v", err, bodies)
 	}
 }

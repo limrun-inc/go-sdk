@@ -1,6 +1,7 @@
 // Package guestapi implements the guest routes macOS and Windows instances
 // serve alike: folder sync, file transfer, port forwarding and SSH. The macos
-// and windows packages wrap it, each documenting its platform's paths.
+// and windows packages wrap it, each documenting its platform's paths. The
+// chrome package wraps its file transfer routes, which Chrome serves too.
 package guestapi
 
 import (
