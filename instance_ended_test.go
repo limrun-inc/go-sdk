@@ -2,6 +2,7 @@ package limrun_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -50,5 +51,40 @@ func TestCommandEndsWithTheReasonItsInstanceWasTerminated(t *testing.T) {
 	want := "instance gradle_test was terminated while the command was running (OutOfMemory)"
 	if result.Incomplete == nil || result.Incomplete.Reason != "instance-ended" || result.Incomplete.Message != want {
 		t.Fatalf("incomplete=%+v", result.Incomplete)
+	}
+}
+
+// The API answers 404 for a running instance that the caller's key cannot see,
+// so a missing record must not end the command.
+func TestCommandKeepsWaitingWhenTheAPIDoesNotFindItsInstance(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/exec" {
+			fmt.Fprint(w, `{"execId":"run-1"}`)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+		fmt.Fprint(w, `{"message":"instance is not found"}`)
+	}))
+	defer server.Close()
+	client := limrun.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("test"), option.WithMaxRetries(0))
+	instance := limrun.GradleInstance{}
+	instance.Metadata.ID = "gradle_test"
+	instance.Status.APIURL = server.URL
+	instance.Status.Token = "token"
+	gradle, err := client.GradleInstances.CreateClient(instance)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, stop := context.WithCancel(context.Background())
+	defer stop()
+	process, err := gradle.Run(run, "true", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	if result, err := process.Wait(wait); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("command ended early: result=%+v err=%v", result, err)
 	}
 }

@@ -48,14 +48,12 @@ type XcodeClient struct {
 
 // instanceEnded builds the build.ExecOptions.InstanceEnded answer for one
 // instance from its API record, so a build cut short says the instance ran out
-// of memory or timed out instead of only that its stream died.
+// of memory or timed out instead of only that its stream died. Only a record
+// that says the instance ended counts: the API also answers 404 for a running
+// instance the caller's key cannot see.
 func instanceEnded(id string, status func(context.Context) (state, reason, message string, err error)) build.Option {
 	return build.WithInstanceEnded(func(ctx context.Context) (string, error) {
 		state, reason, message, err := status(ctx)
-		var apiErr *Error
-		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
-			return "instance " + id + " no longer exists", nil
-		}
 		if err != nil || (state != "terminating" && state != "terminated") {
 			return "", err
 		}
