@@ -116,9 +116,9 @@ func IsDialableResolvedAddress(address string, port int, routes []Route) bool {
 	return true
 }
 
-// connectDestination connects to the first of hosts that accepts, in their order. A service may
-// listen on only some of its name's addresses, as a dev server on 127.0.0.1 does for a name that
-// also resolves to ::1.
+// connectDestination connects to the first of hosts that accepts. A service may listen on only some
+// of its name's addresses, as a dev server on 127.0.0.1 does for a name that also resolves to ::1.
+// So an address that fails hands over to the next.
 func connectDestination(ctx context.Context, hosts []string, lookupHost string, port int, protocol string) (net.Conn, string, error) {
 	endpoint, err := proxy.Destination(protocol, lookupHost, port)
 	if err != nil {
@@ -127,20 +127,18 @@ func connectDestination(ctx context.Context, hosts []string, lookupHost string, 
 	var firstErr error
 	for _, host := range hosts {
 		conn, err := proxy.Connect(ctx, net.JoinHostPort(host, strconv.Itoa(port)), endpoint, nil)
-		if err != nil {
-			if firstErr == nil {
-				firstErr = err
+		if err == nil {
+			if endpoint == nil {
+				host, _, _ = net.SplitHostPort(conn.RemoteAddr().String())
 			}
-			if ctx.Err() != nil {
-				break
-			}
-			continue
-		}
-		if endpoint != nil {
 			return conn, host, nil
 		}
-		address, _, _ := net.SplitHostPort(conn.RemoteAddr().String())
-		return conn, address, nil
+		if ctx.Err() != nil {
+			return nil, "", err
+		}
+		if firstErr == nil {
+			firstErr = err
+		}
 	}
 	return nil, "", firstErr
 }
