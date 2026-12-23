@@ -221,6 +221,37 @@ func TestDestinationReachesANameWhoseServiceListensOnOneAddress(t *testing.T) {
 	}
 }
 
+func TestConnectDestinationMovesOnFromAnAddressThatNeverAnswers(t *testing.T) {
+	// The proxy stands in for the network: it never answers for the first address.
+	silent := make(chan struct{})
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host == "192.0.2.1:80" {
+			<-silent
+			return
+		}
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		io.WriteString(conn, "HTTP/1.1 200 Connection Established\r\n\r\n")
+	}))
+	defer proxy.Close()
+	defer close(silent)
+	t.Setenv("http_proxy", proxy.URL)
+	t.Setenv("no_proxy", "none.invalid")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	conn, address, err := connectDestination(ctx, []string{"192.0.2.1", "192.0.2.2"}, "app.corp.example", 80, "http")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
+	if address != "192.0.2.2" {
+		t.Fatalf("connected to %s, want 192.0.2.2", address)
+	}
+}
+
 // loopbackResolver answers every name with ::1 and 127.0.0.1, as macOS does for names under localhost.
 func loopbackResolver() *net.Resolver {
 	return &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/limrun-inc/go-sdk/internal/proxy"
 )
@@ -118,15 +119,19 @@ func IsDialableResolvedAddress(address string, port int, routes []Route) bool {
 
 // connectDestination connects to the first of hosts that accepts. A service may listen on only some
 // of its name's addresses, as a dev server on 127.0.0.1 does for a name that also resolves to ::1.
-// So an address that fails hands over to the next.
+// So an address that fails hands over to the next, and each gets an equal share of the time left
+// before ctx's deadline, or one that never answers would use it all.
 func connectDestination(ctx context.Context, hosts []string, lookupHost string, port int, protocol string) (net.Conn, string, error) {
 	endpoint, err := proxy.Destination(protocol, lookupHost, port)
 	if err != nil {
 		return nil, "", err
 	}
+	deadline, _ := ctx.Deadline()
 	var firstErr error
-	for _, host := range hosts {
-		conn, err := proxy.Connect(ctx, net.JoinHostPort(host, strconv.Itoa(port)), endpoint, nil)
+	for i, host := range hosts {
+		attempt, cancel := context.WithTimeout(ctx, time.Until(deadline)/time.Duration(len(hosts)-i))
+		conn, err := proxy.Connect(attempt, net.JoinHostPort(host, strconv.Itoa(port)), endpoint, nil)
+		cancel()
 		if err == nil {
 			if endpoint == nil {
 				host, _, _ = net.SplitHostPort(conn.RemoteAddr().String())
