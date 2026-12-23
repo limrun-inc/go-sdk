@@ -103,8 +103,11 @@ type InstalledApp struct {
 	Name        string `json:"name"`
 	InstallType string `json:"installType"`
 	// PID is the app's process ID at query time; nil when the app is not running.
-	PID         *int     `json:"pid,omitempty"`
-	Icon        string   `json:"icon,omitempty"`
+	PID  *int   `json:"pid,omitempty"`
+	Icon string `json:"icon,omitempty"`
+	// InstalledAt is when the current build was installed, in epoch milliseconds, from the
+	// simulator's own install record. Installing an update or restoring a snapshot resets it.
+	// nil for system apps and when the simulator recorded no install.
 	InstalledAt *float64 `json:"installedAt,omitempty"`
 }
 
