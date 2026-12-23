@@ -33,7 +33,7 @@ func NewProxyService(opts ...option.RequestOption) ProxyService {
 // ProxyInstance is a running instance that named a proxy at create.
 type ProxyInstance struct {
 	ID string `json:"id"`
-	// One of "ios", "android", "macos".
+	// One of "ios", "android", "macos", "windows" or "chrome".
 	Platform string `json:"platform"`
 	State    string `json:"state"`
 }
@@ -83,10 +83,10 @@ type ProxyNewParams struct {
 	// The secret holding the proxy password: a secret ID, or `name/<name>`. Needs
 	// read permission on that secret. A stored Username needs one.
 	PasswordSecret string `json:"passwordSecret,omitempty"`
-	// Exact names or `*.` wildcards. The single entry [ProxyAllTraffic] sends all
-	// traffic through the proxy, which only a macOS instance can do: every TCP
-	// connection its guest opens to a public address goes through the proxy, other
-	// UDP than DNS is dropped, and DNS lookups still leave from Limrun.
+	// Exact names or `*.` wildcards. Use [ProxyAllTraffic] alone for all
+	// supported traffic. Android, macOS and Windows proxy TCP to public IPv4
+	// addresses and keep DNS regional. iOS proxies HTTP and HTTPS from apps
+	// that use the system proxy. Chrome proxies browser requests.
 	Domains []string `json:"domains"`
 }
 
