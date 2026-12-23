@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.35.0](https://github.com/limrun-inc/go-sdk/compare/v0.34.0...v0.35.0) (2026-12-23)
+
+
+### Features
+
+* Android hang reports, memory reports, heap dumps and janky frames ([#163](https://github.com/limrun-inc/go-sdk/issues/163)) ([b59ecd1](https://github.com/limrun-inc/go-sdk/commit/b59ecd128703f77e341a01e93604e0310c94b593))
+* follow the save of a macOS, Windows or Chrome instance ([#156](https://github.com/limrun-inc/go-sdk/issues/156)) ([9f6e702](https://github.com/limrun-inc/go-sdk/commit/9f6e7024c0da77ffa8f50fa72a2a3a3df17a29d0))
+* recognize proxy startup failures on instance creation ([#160](https://github.com/limrun-inc/go-sdk/issues/160)) ([881a449](https://github.com/limrun-inc/go-sdk/commit/881a4496def09e707b1335184b86acc7a4b77107))
+* saved proxies and the managed proxy on Windows ([#145](https://github.com/limrun-inc/go-sdk/issues/145)) ([7f24357](https://github.com/limrun-inc/go-sdk/commit/7f24357e10e4907ef928cafd08cdd29c1fbe923b))
+
+
+### Bug Fixes
+
+* keep app archive extraction inside the app bundle ([#162](https://github.com/limrun-inc/go-sdk/issues/162)) ([4508fac](https://github.com/limrun-inc/go-sdk/commit/4508fac2bace1c3dfe5dbcc9f031c4d95e698fa0))
+* report why an instance ended when a build's event stream dies ([#155](https://github.com/limrun-inc/go-sdk/issues/155)) ([fe00d03](https://github.com/limrun-inc/go-sdk/commit/fe00d03f62149b3fd3eb7a689fa452cbd6880ed2))
+* **tunnel:** try every address a tunnel name resolves to ([#159](https://github.com/limrun-inc/go-sdk/issues/159)) ([c4d1295](https://github.com/limrun-inc/go-sdk/commit/c4d1295767efc2e35e8c8834fd13ae9cefe0affb))
+
+
+### Documentation
+
+* **ios:** say what InstalledApp.InstalledAt measures ([#161](https://github.com/limrun-inc/go-sdk/issues/161)) ([f851ca1](https://github.com/limrun-inc/go-sdk/commit/f851ca13d67dba097f2ff151a3cff44a25b2dc2e))
+
 ## [0.34.0](https://github.com/limrun-inc/go-sdk/compare/v0.33.0...v0.34.0) (2026-12-21)
 
 
