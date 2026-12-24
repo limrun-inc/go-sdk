@@ -151,7 +151,7 @@ func Run(ctx context.Context, opts Options) error {
 		retry = time.Second
 	}
 	id := opts.LastEventID
-	var deadSince time.Time
+	var deadSince, askedAt time.Time
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -213,8 +213,11 @@ func Run(ctx context.Context, opts Options) error {
 		}
 		// A failing stream cannot tell a network outage from an instance that
 		// ended, so the instance's own record decides. A failed lookup says
-		// nothing and leaves the give-up clock in charge.
-		if opts.Ended != nil && !deadSince.IsZero() {
+		// nothing and leaves the give-up clock in charge. Lookups are spaced
+		// out, so an outage that fails many streams at once does not turn each
+		// reconnect into an API request.
+		if opts.Ended != nil && !deadSince.IsZero() && now.Sub(askedAt) >= 10*time.Second {
+			askedAt = now
 			lookup, cancel := context.WithTimeout(ctx, 10*time.Second)
 			why, _ := opts.Ended(lookup)
 			cancel()
