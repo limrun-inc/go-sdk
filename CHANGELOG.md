@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.35.1](https://github.com/limrun-inc/go-sdk/compare/v0.35.0...v0.35.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* end a command only on a record that says its instance ended ([#164](https://github.com/limrun-inc/go-sdk/issues/164)) ([a9dcdf4](https://github.com/limrun-inc/go-sdk/commit/a9dcdf4421609455794ee4a7d61c80ff7a643f0d))
+
 ## [0.35.0](https://github.com/limrun-inc/go-sdk/compare/v0.34.0...v0.35.0) (2026-12-23)
 
 
