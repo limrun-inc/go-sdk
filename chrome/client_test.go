@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -48,6 +49,7 @@ func instance(t *testing.T, b browser) (srv *httptest.Server, requests func() []
 	var mu sync.Mutex
 	var reqs []recorded
 	var sigs, cdps []string
+	blocked := []byte(`{"domains":[]}`)
 	upgrader := websocket.Upgrader{}
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -156,6 +158,18 @@ func instance(t *testing.T, b browser) (srv *httptest.Server, requests func() []
 			_, _ = w.Write([]byte("id: 1\ndata: " + string(frame) + "\n\n"))
 			w.(http.Flusher).Flush()
 			<-r.Context().Done()
+		case "/blocked-domains":
+			mu.Lock()
+			defer mu.Unlock()
+			if r.Method == http.MethodPut {
+				blocked, _ = io.ReadAll(r.Body)
+			}
+			if bytes.Contains(blocked, []byte("https://")) {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"message":"blocked domains take names, not URLs"}`))
+				return
+			}
+			_, _ = w.Write(blocked)
 		case "/files":
 			mu.Lock()
 			reqs = append(reqs, recorded{r.URL.RequestURI(), r.Header.Get("Authorization")})
@@ -248,6 +262,28 @@ func TestClientSendsEachCommand(t *testing.T) {
 	}
 	if got := signals(); !reflect.DeepEqual(got, want) {
 		t.Errorf("signals =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestChangesTheBlockedDomains(t *testing.T) {
+	srv, _, _, _ := instance(t, browser{})
+	ctx := context.Background()
+	c := connect(t, srv.URL)
+	for _, want := range [][]string{{"facebook.com", "*.facebook.com"}, {}} {
+		set, err := c.SetBlockedDomains(ctx, want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := c.GetBlockedDomains(ctx); err != nil || !reflect.DeepEqual(got, want) || !reflect.DeepEqual(set, want) {
+			t.Errorf("set %q, then read %q, %v; want %q", set, got, err, want)
+		}
+	}
+	// No names unblocks everything; a null list would be refused.
+	if set, err := c.SetBlockedDomains(ctx, nil); err != nil || set == nil || len(set) != 0 {
+		t.Errorf("set nil = %q, %v; want an empty list", set, err)
+	}
+	if _, err := c.SetBlockedDomains(ctx, []string{"https://x.com"}); err == nil || !strings.Contains(err.Error(), "blocked domains take names, not URLs") {
+		t.Errorf("a refused list = %v, want the instance's reason", err)
 	}
 }
 

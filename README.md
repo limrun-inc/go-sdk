@@ -419,6 +419,14 @@ if err := browser.OpenURL(ctx, "https://example.com", nil); err != nil {
 jpeg, err := browser.Screenshot(ctx)
 ```
 
+Keep the browser away from sites with `BlockedDomains` in the create `Spec`, or
+change the list while the instance runs. Each entry is an exact name or a `*.`
+wildcard for its subdomains:
+
+```go
+_, err = browser.SetBlockedDomains(ctx, []string{"facebook.com", "*.facebook.com"})
+```
+
 The client also captures the browser's console and network. Pages can notice a
 capture, so the browser runs without one until a client starts it. A network
 capture reads each request from the browser, so HTTPS needs no certificate, and
