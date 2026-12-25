@@ -31,9 +31,10 @@ func TestStreamPerformanceDecodesAndroidSamples(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		// An Android sample: no disk rates, the main thread labelled "main".
+		// An Android sample from a runtime that reads disk counters, the main thread labelled "main".
 		fmt.Fprint(w, `data: {"ts":1796034000000,"bundleId":"com.example.app","pid":4242,"startedAt":1796033990000,`+
 			`"cpuPercent":12.5,"footprintBytes":104857600,"peakFootprintBytes":125829120,"threadCount":31,`+
+			`"diskReadBytesPerSecond":1550761,"diskWriteBytesPerSecond":0,`+
 			`"topThreads":[{"name":"main","cpuPercent":9.5},{"name":"RenderThread","cpuPercent":3}]}`+"\n\n")
 		w.(http.Flusher).Flush()
 		<-r.Context().Done()
@@ -57,8 +58,12 @@ func TestStreamPerformanceDecodesAndroidSamples(t *testing.T) {
 		if sample.CPUPercent == nil || *sample.CPUPercent != 12.5 {
 			t.Fatalf("cpuPercent=%v", sample.CPUPercent)
 		}
-		if sample.DiskReadBytesPerSecond != nil || sample.DiskWriteBytesPerSecond != nil {
-			t.Fatalf("disk rates on an Android sample: %+v", sample)
+		if sample.DiskReadBytesPerSecond == nil || *sample.DiskReadBytesPerSecond != 1550761 {
+			t.Fatalf("diskReadBytesPerSecond=%v", sample.DiskReadBytesPerSecond)
+		}
+		// An idle second reports zero, which must not decode as absent.
+		if sample.DiskWriteBytesPerSecond == nil || *sample.DiskWriteBytesPerSecond != 0 {
+			t.Fatalf("diskWriteBytesPerSecond=%v", sample.DiskWriteBytesPerSecond)
 		}
 		if len(sample.TopThreads) != 2 || sample.TopThreads[0].Name != "main" {
 			t.Fatalf("topThreads=%+v", sample.TopThreads)
