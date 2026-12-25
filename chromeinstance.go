@@ -411,6 +411,13 @@ type ChromeInstanceNewParamsSpec struct {
 	Jurisdiction string `json:"jurisdiction,omitzero"`
 	// Inline instance role. Omit for the organization's compatibility default.
 	Role ChromeInstanceNewParamsSpecRole `json:"role,omitzero"`
+	// Names the browser cannot reach, for pages and everything they load. Each entry
+	// is an exact name, or a `*.` wildcard that covers every subdomain but not the
+	// name itself: blocking a whole site takes both `example.com` and
+	// `*.example.com`. The list is in force before the instance becomes ready; change
+	// it later with the instance client's SetBlockedDomains. A DevTools script cannot
+	// give a browser context a proxy of its own while names are blocked.
+	BlockedDomains []string `json:"blockedDomains,omitzero"`
 	// Names a private tunnel, created in the console (Network) or the API, that
 	// serves this instance. Creation fails while no connector (`lim tunnel run`)
 	// holds it, and the instance becomes ready only after the tunnel attaches. The
