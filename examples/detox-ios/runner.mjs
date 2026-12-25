@@ -11,6 +11,11 @@ const artifactDirectory = path.resolve(process.env.DETOX_ARTIFACTS_DIR || 'artif
 const client = await Ios.createInstanceClient({ apiUrl: input.apiUrl, token: input.token });
 let prepared;
 try {
+  // Limrun shows a ripple at each tap. With Detox's own touch dot on top, the button counts as covered
+  // for a moment and a quick second tap fails, so turn the dot off.
+  await client
+    .simctl(['spawn', 'booted', 'defaults', 'write', '-g', 'detoxDisableTouchIndicators', '-bool', 'YES'])
+    .wait();
   prepared = await prepareDetoxRun({
     client,
     sessionId: process.env.DETOX_SESSION_ID || 'limrun-detox-example',
