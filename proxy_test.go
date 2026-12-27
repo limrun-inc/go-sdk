@@ -374,6 +374,58 @@ func TestChromeAsksForTheResidentialProxyLikeTheOtherPlatforms(t *testing.T) {
 	}
 }
 
+func TestStealthSetsAMatchingAddressTimeZoneAndLocaleAndHidesAutomation(t *testing.T) {
+	var bodies []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, strings.TrimSpace(string(body)))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"metadata":{"id":"chrome_1"},"spec":{},"status":{"state":"ready","token":"t"}}`)
+	}))
+	t.Cleanup(server.Close)
+	client := limrun.NewClient(option.WithAPIKey("org-key"), option.WithBaseURL(server.URL))
+
+	for name, tc := range map[string]struct {
+		spec limrun.ChromeInstanceNewParamsSpec
+		want string
+	}{
+		"in the United States by default": {
+			limrun.ChromeInstanceNewParamsSpec{Stealth: true},
+			`{"spec":{"hideAutomation":true,"locale":"en-US","timezone":"America/New_York","proxy":"limrun/residential/US"}}`,
+		},
+		"in the country asked for": {
+			limrun.ChromeInstanceNewParamsSpec{Stealth: true, ProxyCountry: limrun.String("DE")},
+			`{"spec":{"hideAutomation":true,"locale":"de-DE","timezone":"Europe/Berlin","proxy":"limrun/residential/DE"}}`,
+		},
+		"with settings of your own": {
+			limrun.ChromeInstanceNewParamsSpec{Stealth: true, ProxyCountry: limrun.String("FR"), Timezone: limrun.String("Europe/Paris"), Locale: limrun.String("fr-FR"), HideAutomation: limrun.Bool(false)},
+			`{"spec":{"hideAutomation":false,"locale":"fr-FR","timezone":"Europe/Paris","proxy":"limrun/residential/FR"}}`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bodies = nil
+			if _, err := client.ChromeInstances.New(context.Background(), limrun.ChromeInstanceNewParams{Spec: tc.spec}); err != nil {
+				t.Fatal(err)
+			}
+			if len(bodies) != 1 || bodies[0] != tc.want {
+				t.Errorf("sent %v, want %s", bodies, tc.want)
+			}
+		})
+	}
+	for name, spec := range map[string]limrun.ChromeInstanceNewParamsSpec{
+		"a proxy of your own":               {Stealth: true, Proxy: limrun.String("office")},
+		"a tunnel":                          {Stealth: true, Tunnel: limrun.String("office")},
+		"a country with no known time zone": {Stealth: true, ProxyCountry: limrun.String("FR")},
+	} {
+		t.Run("refuses "+name, func(t *testing.T) {
+			bodies = nil
+			if _, err := client.ChromeInstances.New(context.Background(), limrun.ChromeInstanceNewParams{Spec: spec}); err == nil || len(bodies) != 0 {
+				t.Errorf("sent %v with error %v", bodies, err)
+			}
+		})
+	}
+}
+
 func TestWindowsAsksForManagedAndSavedProxies(t *testing.T) {
 	var bodies []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
