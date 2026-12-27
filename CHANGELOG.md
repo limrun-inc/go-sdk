@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.0](https://github.com/limrun-inc/go-sdk/compare/v0.35.1...v0.36.0) (2026-12-27)
+
+
+### Features
+
+* **chrome:** stealth option at create ([#169](https://github.com/limrun-inc/go-sdk/issues/169)) ([7594bce](https://github.com/limrun-inc/go-sdk/commit/7594bcec3d437d3f962792cc030c06ba115df700))
+
 ## [0.35.1](https://github.com/limrun-inc/go-sdk/compare/v0.35.0...v0.35.1) (2026-12-24)
 
 
