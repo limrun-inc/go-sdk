@@ -44,6 +44,9 @@ func NewChromeInstanceService(opts ...option.RequestOption) (r ChromeInstanceSer
 
 // Create a Chrome instance
 func (r *ChromeInstanceService) New(ctx context.Context, params ChromeInstanceNewParams, opts ...option.RequestOption) (res *ChromeInstance, err error) {
+	if params.Spec, err = withStealth(params.Spec); err != nil {
+		return nil, err
+	}
 	if params.Spec.Proxy, err = residentialProxyRequest(params.Spec.ResidentialProxy, params.Spec.Proxy, params.Spec.Tunnel, params.Spec.ProxyCountry); err != nil {
 		return nil, err
 	}
@@ -376,9 +379,22 @@ type ChromeInstanceNewParamsSpec struct {
 	// Omitting this value or passing a non-positive duration uses the organization's
 	// Chrome default.
 	InactivityTimeout param.Opt[string] `json:"inactivityTimeout,omitzero" format:"duration"`
+	// Keeps pages from noticing the scripts that drive the browser through the
+	// DevTools protocol, such as Playwright's and Puppeteer's. Those scripts then get
+	// no console messages or uncaught errors from their pages, and Playwright's
+	// page.setContent does not work. exposeFunction, and what Playwright builds on it,
+	// such as routeWebSocket, fails with an error. A page can still notice a console
+	// log capture while one runs. Stealth turns this on.
+	HideAutomation param.Opt[bool] `json:"hideAutomation,omitzero"`
 	// The BCP 47 language tag the browser uses for its interface and asks pages for,
 	// such as de-DE. Omit to keep en-US.
 	Locale param.Opt[string] `json:"locale,omitzero"`
+	// Stealth makes websites less likely to block the browser. It sets
+	// ResidentialProxy, HideAutomation, and the Timezone and Locale of the country the
+	// proxy exits in: ProxyCountry, or the United States without one. A Timezone,
+	// Locale or HideAutomation of your own is kept. It cannot be combined with Proxy
+	// or Tunnel. HideAutomation says what a script gives up for it.
+	Stealth bool `json:"-"`
 	// The IANA time zone the browser and its pages run in, such as Europe/Berlin.
 	// Omit to keep UTC.
 	Timezone param.Opt[string] `json:"timezone,omitzero"`
@@ -431,10 +447,11 @@ type ChromeInstanceNewParamsSpec struct {
 	// proxy value an older API refuses.
 	ResidentialProxy bool `json:"-"`
 	// ProxyCountry is the country the residential proxy exits in, as an uppercase
-	// ISO 3166-1 alpha-2 code such as "DE". Only with ResidentialProxy. Leave it
-	// out for the country closest to the hardware the instance is placed on. A
-	// country that is not offered there is refused, never replaced by another; the
-	// instance reports the effective one in Spec.ProxyCountry.
+	// ISO 3166-1 alpha-2 code such as "DE". Only with ResidentialProxy or Stealth.
+	// With ResidentialProxy alone, leave it out for the country closest to the
+	// hardware the instance is placed on. A country that is not offered there is
+	// refused, never replaced by another; the instance reports the effective one in
+	// Spec.ProxyCountry.
 	ProxyCountry param.Opt[string] `json:"-"`
 	// HTTP headers the instance adds, next to `Limrun-Instance-Id`, to every
 	// inspected request it sends through a tunnel, so a service behind one shared
