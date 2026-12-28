@@ -323,6 +323,12 @@ func (c *Client) SetText(ctx context.Context, target *ElementTarget, text string
 	err := c.call(ctx, "setText", params, &r, 0)
 	return &r, err
 }
+
+// PressKey presses an Android key, optionally with modifiers. key is a
+// case-insensitive name such as "BACK", "ENTER", "BACKSPACE" or "LEFT", any
+// single US keyboard character such as "a", "4" or "@", or a full Android
+// constant such as "KEYCODE_TAB". A single digit types that digit: for Back,
+// pass "BACK", not "4".
 func (c *Client) PressKey(ctx context.Context, key string, modifiers ...string) (*PressKeyResult, error) {
 	params := map[string]any{"keyName": key}
 	if modifiers != nil {
