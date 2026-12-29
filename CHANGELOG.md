@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.0](https://github.com/limrun-inc/go-sdk/compare/v0.36.1...v0.37.0) (2026-12-29)
+
+
+### Features
+
+* **chrome:** block domains on Chrome instances ([#167](https://github.com/limrun-inc/go-sdk/issues/167)) ([3c906a7](https://github.com/limrun-inc/go-sdk/commit/3c906a7dd7f9edca0a2f8d055b3eb2a4ad2d4c88))
+
 ## [0.36.1](https://github.com/limrun-inc/go-sdk/compare/v0.36.0...v0.36.1) (2026-12-29)
 
 
