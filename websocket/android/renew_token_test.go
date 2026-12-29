@@ -177,7 +177,8 @@ func TestReconnectRetriesWhenTheTokenSourceFails(t *testing.T) {
 		defer mu.Unlock()
 		if failures > 0 {
 			failures--
-			return "", errors.New("no network")
+			// The text reads like a refused upgrade, which would be final.
+			return "", errors.New("unexpected status 429")
 		}
 		return i.current(ctx)
 	}
@@ -192,13 +193,26 @@ func TestReconnectRetriesWhenTheTokenSourceFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer forward.Close()
+	single, err := tunnel.StartTCP(context.Background(), "ws"+strings.TrimPrefix(i.URL, "http"), "", "", 0,
+		tunnel.TCPOptions{Mode: "singleton", TokenSource: source, ReconnectDelay: 10 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer single.Close()
+	conn, err := net.Dial("tcp", single.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	echo(t, conn, "before")
 
 	clientBack := signal(c.OnConnectionStateChange, ConnectionState("connected"))
 	forwardBack := signal(forward.OnConnectionStateChange, tunnel.Connected)
 	mu.Lock()
-	failures = 3
+	failures = 6
 	mu.Unlock()
 	i.expireToken()
 	waitFor(t, "the client", clientBack)
 	waitFor(t, "the tunnel", forwardBack)
+	echo(t, conn, "after")
 }

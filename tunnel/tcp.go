@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/limrun-inc/go-sdk/internal/token"
 	"io"
 	"net"
 	"net/http"
@@ -20,6 +19,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/limrun-inc/go-sdk/internal/control"
+	"github.com/limrun-inc/go-sdk/internal/token"
 )
 
 type ConnectionState string
@@ -145,7 +145,7 @@ func decodeMessage(b []byte) (uint32, []byte, error) {
 func dialWebSocket(ctx context.Context, remote, fixed string, source token.Source, dialer *websocket.Dialer) (*websocket.Conn, error) {
 	current, err := token.Current(ctx, fixed, source)
 	if err != nil {
-		return nil, fmt.Errorf("getting the instance token: %w", err)
+		return nil, err
 	}
 	if dialer == nil {
 		dialer = proxy.WebSocketDialer(remote)
@@ -548,7 +548,7 @@ func (t *TCP) multiplexed(ws *websocket.Conn) {
 				t.setWS(ws)
 				break
 			}
-			if IsNonRetryableError(err.Error()) {
+			if !token.SourceFailed(err) && IsNonRetryableError(err.Error()) {
 				t.Close()
 				return
 			}
@@ -629,7 +629,7 @@ func (t *TCP) singleton(id uint32, p *tcpPeer) {
 			stop()
 			ws.Close()
 			t.setWS(nil)
-		} else if IsNonRetryableError(e.Error()) {
+		} else if !token.SourceFailed(e) && IsNonRetryableError(e.Error()) {
 			t.Close()
 			return
 		}

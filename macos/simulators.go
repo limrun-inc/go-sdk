@@ -102,7 +102,9 @@ func (c *Client) OnSimulatorsChange(fn func([]Simulator)) func() {
 type SimulatorConnection struct {
 	APIURL               string
 	EndpointWebSocketURL string
-	// Token is the token of the macOS client's latest connection, which needs full control.
+	// Token is the token of the macOS client's latest connection, which needs full control. It can
+	// expire while that connection stays open, so give a client that starts later your own
+	// ios.WithTokenSource.
 	Token string
 }
 

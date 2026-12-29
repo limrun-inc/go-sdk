@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/limrun-inc/go-sdk/internal/token"
 	"net/http"
 	"net/url"
 	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/limrun-inc/go-sdk/internal/proxy"
+	"github.com/limrun-inc/go-sdk/internal/token"
 )
 
 // OpenURLOptions configures OpenURL.
@@ -127,7 +127,7 @@ func (c *Client) dialDevTools(ctx context.Context) (*websocket.Conn, error) {
 	}
 	current, err := token.Current(ctx, c.http.Token, c.http.TokenSource)
 	if err != nil {
-		return nil, fmt.Errorf("getting the instance token: %w", err)
+		return nil, err
 	}
 	conn, res, err := dialer.DialContext(ctx, endpoint, http.Header{"Authorization": {"Bearer " + current}})
 	if err != nil {

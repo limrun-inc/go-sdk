@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/limrun-inc/go-sdk/internal/token"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/limrun-inc/go-sdk/internal/proxy"
+	"github.com/limrun-inc/go-sdk/internal/token"
 
 	"github.com/gorilla/websocket"
 )
@@ -132,7 +132,7 @@ func New(ctx context.Context, endpoint string, opts Options) (*Client, error) {
 func (c *Client) dial(ctx context.Context) (*websocket.Conn, *http.Response, error) {
 	endpoint, err := token.Endpoint(ctx, c.endpoint, c.opts.TokenSource)
 	if err != nil {
-		return nil, nil, fmt.Errorf("getting the instance token: %w", err)
+		return nil, nil, err
 	}
 	c.mu.Lock()
 	c.endpoint = endpoint
@@ -416,7 +416,7 @@ func (c *Client) run(ws *websocket.Conn) {
 						break
 					}
 				}
-				if IsNonRetryableError(dialErr.Error()) {
+				if !token.SourceFailed(dialErr) && IsNonRetryableError(dialErr.Error()) {
 					break
 				}
 				continue

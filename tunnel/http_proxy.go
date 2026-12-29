@@ -3,7 +3,6 @@ package tunnel
 import (
 	"context"
 	"fmt"
-	"github.com/limrun-inc/go-sdk/internal/token"
 	"io"
 	"net"
 	"net/http"
@@ -11,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/limrun-inc/go-sdk/internal/token"
 )
 
 type HTTPProxyOptions struct {
@@ -105,7 +106,7 @@ func startHTTPProxy(port, matchPort int, base string, headers http.Header, sourc
 			request.Header[k] = append([]string(nil), v...)
 		}
 		if source != nil {
-			current, err := source(r.Context())
+			current, err := token.Current(r.Context(), "", source)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusBadGateway)
 				return

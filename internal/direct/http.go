@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/limrun-inc/go-sdk/internal/token"
 	"io"
 	"net/http"
 	"os"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/limrun-inc/go-sdk/internal/apierror"
 	"github.com/limrun-inc/go-sdk/internal/proxy"
+	"github.com/limrun-inc/go-sdk/internal/token"
 )
 
 type HTTPError struct {
@@ -67,8 +67,8 @@ func ResponseError(operation string, res *http.Response, body string) *HTTPError
 type Client struct {
 	URL, Token string
 	HTTPClient *http.Client
-	// TokenSource is for connections that HTTPClient does not make, such as WebSockets. Set it with
-	// Renewing, so that both use it.
+	// TokenSource is for connections that HTTPClient does not make, such as WebSockets. Renewing
+	// sets it, so that both use it.
 	TokenSource token.Source
 }
 

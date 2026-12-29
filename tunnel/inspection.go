@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/limrun-inc/go-sdk/internal/token"
 	"io"
 	"math"
 	"net/http"
@@ -19,6 +18,7 @@ import (
 	"github.com/limrun-inc/go-sdk/internal/proxy"
 
 	"github.com/limrun-inc/go-sdk/internal/stream"
+	"github.com/limrun-inc/go-sdk/internal/token"
 )
 
 // HAREntry preserves standard HAR fields and server-provided extensions.
@@ -151,7 +151,7 @@ func FollowInspectionEvents(ctx context.Context, endpoint string, opts Inspectio
 				if ctx.Err() != nil {
 					return
 				}
-				safeError(opts.OnError, fmt.Errorf("getting the instance token: %w", e))
+				safeError(opts.OnError, e)
 				if !wait(ctx, retry) {
 					return
 				}

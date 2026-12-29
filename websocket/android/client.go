@@ -49,7 +49,7 @@ func WithWebSocketDialer(dialer *websocket.Dialer) Option {
 // given to the client. It runs for every request, connection and reconnect, so return a token you
 // already hold while it is valid. An error counts as a failed attempt.
 func WithTokenSource(source func(context.Context) (string, error)) Option {
-	return func(c *Client) { c.http.TokenSource = source }
+	return func(c *Client) { c.connectionOptions.TokenSource = source }
 }
 
 type assetPending struct {
@@ -124,8 +124,7 @@ func NewClient(apiURL, token string, opts ...Option) (*Client, error) {
 	for _, opt := range opts {
 		opt(c)
 	}
-	c.http = c.http.Renewing(c.http.TokenSource)
-	c.connectionOptions.TokenSource = c.http.TokenSource
+	c.http = c.http.Renewing(c.connectionOptions.TokenSource)
 	endpoint, err := control.URL(apiURL, token, "ws")
 	if err != nil {
 		return nil, err

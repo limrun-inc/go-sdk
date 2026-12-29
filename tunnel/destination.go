@@ -23,7 +23,8 @@ func IsTerminalDestinationTunnelError(err error) bool {
 
 type DestinationOptions struct {
 	// TokenSource returns the current instance token and wins over the token given beside these
-	// options. It runs for every connect, and for the inspection stream's reconnects. An error counts as a failed attempt.
+	// options. It runs for every connect and for the inspection stream's reconnects. An error
+	// counts as a failed attempt.
 	TokenSource func(context.Context) (string, error)
 	// WebSocketDialer controls WebSocket connections. Nil uses the SDK default.
 	// A custom dialer controls its own proxy settings and must not be modified during use.

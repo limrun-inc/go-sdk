@@ -3,6 +3,7 @@ package token
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 
@@ -12,12 +13,29 @@ import (
 // Source returns the current instance token.
 type Source = func(context.Context) (string, error)
 
+// sourceError is a source's own failure. Its text can look like the instance refusing the token,
+// so a reconnect tells the two apart by type.
+type sourceError struct{ err error }
+
+func (e *sourceError) Error() string { return "getting the instance token: " + e.err.Error() }
+func (e *sourceError) Unwrap() error { return e.err }
+
+// SourceFailed reports whether err is a source's own failure, which a later attempt may not meet.
+func SourceFailed(err error) bool {
+	var failed *sourceError
+	return errors.As(err, &failed)
+}
+
 // Current is the token to use now: the source's when there is one, else the fixed one.
 func Current(ctx context.Context, fixed string, source Source) (string, error) {
 	if source == nil {
 		return fixed, nil
 	}
-	return source(ctx)
+	current, err := source(ctx)
+	if err != nil {
+		return "", &sourceError{err}
+	}
+	return current, nil
 }
 
 // Endpoint is endpoint with the source's current token in its query. Without a source it is
@@ -26,7 +44,7 @@ func Endpoint(ctx context.Context, endpoint string, source Source) (string, erro
 	if source == nil {
 		return endpoint, nil
 	}
-	current, err := source(ctx)
+	current, err := Current(ctx, "", source)
 	if err != nil {
 		return "", err
 	}
@@ -68,7 +86,7 @@ func (t transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Header.Get("Authorization") == "" {
 		return t.base.RoundTrip(req)
 	}
-	current, err := t.source(req.Context())
+	current, err := Current(req.Context(), "", t.source)
 	if err != nil {
 		if req.Body != nil {
 			req.Body.Close()
