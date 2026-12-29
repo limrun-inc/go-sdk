@@ -536,7 +536,7 @@ type PermissionResult struct {
 // without anyone clicking through Privacy & Security. It takes 1 to 64 changes
 // and applies them together in one pass, then returns their results in the
 // order of changes. Changing screen recording, input monitoring, post events or
-// full disk access quits and reopens the app if it is running, so change them
+// full disk access quits and reopens the app if it is running. Change them
 // before starting a test in it. Camera, microphone and other permissions macOS
 // keeps per user are not covered.
 func (c *Client) SetPermissions(ctx context.Context, changes []PermissionChange) ([]PermissionResult, error) {
