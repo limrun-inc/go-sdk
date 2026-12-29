@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.36.1](https://github.com/limrun-inc/go-sdk/compare/v0.36.0...v0.36.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* keep spaces in iOS file paths and the end of forwarded responses ([#173](https://github.com/limrun-inc/go-sdk/issues/173)) ([3681c3a](https://github.com/limrun-inc/go-sdk/commit/3681c3a302688513c6938e47a847913399a2fde8))
+
+
+### Documentation
+
+* say which keys Android pressKey takes and that a digit types itself ([#166](https://github.com/limrun-inc/go-sdk/issues/166)) ([6d00dd5](https://github.com/limrun-inc/go-sdk/commit/6d00dd5c09d13a849d833615a1c14915e3ab34a2))
+
 ## [0.36.0](https://github.com/limrun-inc/go-sdk/compare/v0.35.1...v0.36.0) (2026-12-27)
 
 
