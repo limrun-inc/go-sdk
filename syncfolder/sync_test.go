@@ -22,8 +22,12 @@ func TestSyncRecoversMissingRemoteBasisAndPreservesZeroLengthFiles(t *testing.T)
 	requests := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests++
-		if r.URL.Path != "/sync" || r.Header.Get("Authorization") != "Bearer test" {
-			t.Errorf("request=%s", r.URL)
+		want := "Bearer test"
+		if requests > 1 {
+			want = "Bearer renewed"
+		}
+		if got := r.Header.Get("Authorization"); r.URL.Path != "/sync" || got != want {
+			t.Errorf("request %d=%s with %q, want %q", requests, r.URL, got, want)
 		}
 		var input io.Reader = r.Body
 		if r.Header.Get("Content-Encoding") == "zstd" {
@@ -69,6 +73,7 @@ func TestSyncRecoversMissingRemoteBasisAndPreservesZeroLengthFiles(t *testing.T)
 	if first.BytesSent != 12 {
 		t.Errorf("sent=%d", first.BytesSent)
 	}
+	opts.TokenSource = func(context.Context) (string, error) { return "renewed", nil }
 	second, err := Sync(context.Background(), dir, opts)
 	if err != nil {
 		t.Fatal(err)

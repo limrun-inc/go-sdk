@@ -27,6 +27,7 @@ import (
 	"github.com/limrun-inc/go-sdk/internal/control"
 	"github.com/limrun-inc/go-sdk/internal/direct"
 	"github.com/limrun-inc/go-sdk/internal/proxy"
+	"github.com/limrun-inc/go-sdk/internal/token"
 )
 
 type LaunchMode string
@@ -39,6 +40,9 @@ const (
 
 type AdditionalFile struct{ LocalPath, RemotePath string }
 type Options struct {
+	// TokenSource returns the current instance token and wins over Token. It runs for every request,
+	// so a watch outlives its first token. An error fails that sync.
+	TokenSource                        func(context.Context) (string, error)
 	APIURL, Token, UDID, BasisCacheDir string
 	HTTPClient                         *http.Client
 	Install                            *bool
@@ -332,6 +336,7 @@ func batch(ctx context.Context, opts Options, meta manifest, compression string)
 	return result, nil
 }
 func Sync(ctx context.Context, root string, opts Options) (*Result, error) {
+	opts.HTTPClient = token.HTTPClient(opts.HTTPClient, opts.TokenSource)
 	if opts.BasisCacheDir == "" {
 		_, dir, err := BasisCache(root, "")
 		if err != nil {

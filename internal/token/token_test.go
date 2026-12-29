@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 func TestHTTPClientSendsTheTokenOnlyWhereARequestCarriesOne(t *testing.T) {
@@ -17,18 +18,26 @@ func TestHTTPClientSendsTheTokenOnlyWhereARequestCarriesOne(t *testing.T) {
 	storageURL := strings.Replace(storage.URL, "127.0.0.1", "localhost", 1)
 	instance := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		record(w, r)
-		http.Redirect(w, r, storageURL, http.StatusFound)
+		target := storageURL
+		if r.URL.Path == "/userinfo" {
+			target = strings.Replace(storageURL, "http://", "http://user:pass@", 1)
+		}
+		http.Redirect(w, r, target, http.StatusFound)
 	}))
 	defer instance.Close()
 
 	client := HTTPClient(nil, func(context.Context) (string, error) { return "fresh", nil })
-	for _, authorization := range []string{"Bearer expired", ""} {
-		req, err := http.NewRequest(http.MethodGet, instance.URL, nil)
+	for _, request := range []struct{ path, authorization string }{
+		{"/", "Bearer expired"},
+		{"/", ""},
+		{"/userinfo", "Bearer expired"},
+	} {
+		req, err := http.NewRequest(http.MethodGet, instance.URL+request.path, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if authorization != "" {
-			req.Header.Set("Authorization", authorization)
+		if request.authorization != "" {
+			req.Header.Set("Authorization", request.authorization)
 		}
 		res, err := client.Do(req)
 		if err != nil {
@@ -36,7 +45,23 @@ func TestHTTPClientSendsTheTokenOnlyWhereARequestCarriesOne(t *testing.T) {
 		}
 		res.Body.Close()
 	}
-	if want := "Bearer fresh|||"; strings.Join(got, "|") != want {
+	if want := "Bearer fresh||||Bearer fresh|Basic dXNlcjpwYXNz"; strings.Join(got, "|") != want {
 		t.Errorf("Authorization headers = %q, want %q", strings.Join(got, "|"), want)
+	}
+}
+
+func TestASourceThatGivesNoTokenFails(t *testing.T) {
+	sources := map[string]Source{
+		"empty": func(context.Context) (string, error) { return "", nil },
+		"hangs": func(ctx context.Context) (string, error) { <-ctx.Done(); return "", ctx.Err() },
+	}
+	for name, source := range sources {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				if _, err := Current(context.Background(), "", source); !SourceFailed(err) {
+					t.Errorf("error = %v, want the source's failure", err)
+				}
+			})
+		})
 	}
 }

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
+	"time"
 
 	"github.com/limrun-inc/go-sdk/internal/proxy"
 )
@@ -26,12 +28,20 @@ func SourceFailed(err error) bool {
 	return errors.As(err, &failed)
 }
 
+// sourceTimeout keeps a source that never answers from holding a reconnect forever.
+const sourceTimeout = 30 * time.Second
+
 // Current is the token to use now: the source's when there is one, else the fixed one.
 func Current(ctx context.Context, fixed string, source Source) (string, error) {
 	if source == nil {
 		return fixed, nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, sourceTimeout)
+	defer cancel()
 	current, err := source(ctx)
+	if err == nil && current == "" {
+		err = errors.New("the token source returned an empty token")
+	}
 	if err != nil {
 		return "", &sourceError{err}
 	}
@@ -59,8 +69,8 @@ func Endpoint(ctx context.Context, endpoint string, source Source) (string, erro
 }
 
 // HTTPClient is client with the source's current token on every request that carries a token.
-// Requests without one, such as those to presigned URLs, stay as they are. Without a source it is
-// client as given.
+// Other requests stay as they are, such as those to presigned URLs, or a redirect to another host
+// whose URL brings its own Basic credentials. Without a source it is client as given.
 func HTTPClient(client *http.Client, source Source) *http.Client {
 	if source == nil {
 		return client
@@ -83,7 +93,7 @@ type transport struct {
 }
 
 func (t transport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if req.Header.Get("Authorization") == "" {
+	if !strings.HasPrefix(req.Header.Get("Authorization"), "Bearer ") {
 		return t.base.RoundTrip(req)
 	}
 	current, err := Current(req.Context(), "", t.source)

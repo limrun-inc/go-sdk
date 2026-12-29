@@ -140,7 +140,7 @@ func (c *Client) dial(ctx context.Context) (*websocket.Conn, *http.Response, err
 	return c.opts.Dialer.DialContext(ctx, endpoint, http.Header{})
 }
 
-// Token is the token of the latest connection.
+// Token is the token the latest connect used.
 func (c *Client) Token() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -416,7 +416,7 @@ func (c *Client) run(ws *websocket.Conn) {
 						break
 					}
 				}
-				if !token.SourceFailed(dialErr) && IsNonRetryableError(dialErr.Error()) {
+				if IsRefusal(dialErr) {
 					break
 				}
 				continue
@@ -445,6 +445,11 @@ func (c *Client) run(ws *websocket.Conn) {
 }
 
 var upgradeStatus = regexp.MustCompile(`(?i)(?:unexpected server response:|unexpected status(?: code)?[: ]|http[ /][0-9.]+)\s*(\d{3})`)
+
+// IsRefusal reports whether err from a connect is the instance refusing it, which a retry cannot fix.
+func IsRefusal(err error) bool {
+	return !token.SourceFailed(err) && IsNonRetryableError(err.Error())
+}
 
 func IsNonRetryableError(s string) bool {
 	m := upgradeStatus.FindStringSubmatch(s)

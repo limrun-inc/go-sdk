@@ -548,7 +548,7 @@ func (t *TCP) multiplexed(ws *websocket.Conn) {
 				t.setWS(ws)
 				break
 			}
-			if !token.SourceFailed(err) && IsNonRetryableError(err.Error()) {
+			if control.IsRefusal(err) {
 				t.Close()
 				return
 			}
@@ -629,7 +629,7 @@ func (t *TCP) singleton(id uint32, p *tcpPeer) {
 			stop()
 			ws.Close()
 			t.setWS(nil)
-		} else if !token.SourceFailed(e) && IsNonRetryableError(e.Error()) {
+		} else if control.IsRefusal(e) {
 			t.Close()
 			return
 		}
