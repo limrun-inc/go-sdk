@@ -465,3 +465,67 @@ func TestFollowInspectionEventsKeepsTheTokenOutOfErrors(t *testing.T) {
 		t.Fatal("the stream reported no error")
 	}
 }
+
+func TestMultiplexedSlowReaderGetsResponseAfterRemoteClose(t *testing.T) {
+	const size = 8 << 20
+	received := make(chan string, 4)
+	upgrader := websocket.Upgrader{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer ws.Close()
+		for {
+			_, data, err := ws.ReadMessage()
+			if err != nil {
+				return
+			}
+			id, payload, _ := decodeMessage(data)
+			if len(payload) == 0 {
+				continue
+			}
+			received <- string(payload)
+			chunk := make([]byte, 64<<10)
+			for sent := 0; sent < size; sent += len(chunk) {
+				_ = ws.WriteMessage(websocket.BinaryMessage, encodeMessage(id, chunk))
+			}
+			_ = ws.WriteMessage(websocket.BinaryMessage, EncodeConnectionHeader(id))
+			// A reply on the closed connection, as when client data crosses the close.
+			_ = ws.WriteMessage(websocket.BinaryMessage, encodeMessage(id, []byte("stray")))
+		}
+	}))
+	defer server.Close()
+	tcp, err := StartTCP(context.Background(), wsURL(server.URL), "test", "", 0, TCPOptions{Mode: "multiplexed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tcp.Close()
+	conn, err := net.Dial("tcp", tcp.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+	if _, err := conn.Write([]byte("request")); err != nil {
+		t.Fatal(err)
+	}
+	<-received
+	// Long enough for the whole response and the close signal to reach the tunnel.
+	time.Sleep(500 * time.Millisecond)
+	if _, err := conn.Write([]byte("late")); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if n, err := io.Copy(io.Discard, conn); err != nil || n != size {
+		t.Fatalf("read %d of %d bytes: %v", n, size, err)
+	}
+	select {
+	case data := <-received:
+		t.Fatalf("the remote side got %q on a connection it had closed", data)
+	default:
+	}
+}
