@@ -824,8 +824,8 @@ func (c *Client) ToggleKeyboard(ctx context.Context) error {
 	return err
 }
 
-// SetVoiceOver turns VoiceOver, the iOS screen reader, on or off. While it is
-// on, taps select elements instead of activating them, as on a device.
+// SetVoiceOver turns VoiceOver, the iOS screen reader, on or off. While it is on, its cursor frames
+// the current element on the screen. Taps still activate elements.
 func (c *Client) SetVoiceOver(ctx context.Context, enabled bool) error {
 	return c.call(ctx, "setVoiceOver", map[string]any{"enabled": enabled}, nil, 60*time.Second)
 }
