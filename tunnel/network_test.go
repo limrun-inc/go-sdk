@@ -516,6 +516,9 @@ func TestMultiplexedSlowReaderGetsResponseAfterRemoteClose(t *testing.T) {
 	if _, err := conn.Write([]byte("late")); err != nil {
 		t.Fatal(err)
 	}
+	if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
 	time.Sleep(100 * time.Millisecond)
 	if n, err := io.Copy(io.Discard, conn); err != nil || n != size {
 		t.Fatalf("read %d of %d bytes: %v", n, size, err)

@@ -75,16 +75,12 @@ func (c *Client) Cp(ctx context.Context, name, filePath string) (string, error) 
 		return "", err
 	}
 
-	u, err := c.apiBaseURL()
+	u, err := c.fileURL("files", "name", name, nil)
 	if err != nil {
 		return "", err
 	}
-	u = u.JoinPath("files")
-	q := u.Query()
-	q.Set("name", name)
-	u.RawQuery = q.Encode()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, u.String(), f)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, u, f)
 	if err != nil {
 		return "", err
 	}

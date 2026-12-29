@@ -450,6 +450,11 @@ func (t *TCP) forwardPeer(id uint32, p *tcpPeer, ws *websocket.Conn) {
 			}
 		}
 		if err != nil {
+			// The client finished sending while it still receives the end of the response.
+			// The flush above removes the peer after that.
+			if errors.Is(err, io.EOF) && p.isEnding() {
+				return
+			}
 			break
 		}
 	}
