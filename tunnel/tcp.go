@@ -241,6 +241,11 @@ func (p *tcpPeer) end() {
 	default:
 	}
 }
+func (p *tcpPeer) isEnding() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.ending
+}
 func (p *tcpPeer) close() {
 	p.mu.Lock()
 	if p.closed {
@@ -437,7 +442,8 @@ func (t *TCP) forwardPeer(id uint32, p *tcpPeer, ws *websocket.Conn) {
 	buf := make([]byte, 32*1024)
 	for {
 		n, err := p.conn.Read(buf)
-		if n > 0 {
+		// The remote side opens a new connection for data on one it already closed.
+		if n > 0 && !p.isEnding() {
 			if e := t.send(ws, websocket.BinaryMessage, encodeMessage(id, buf[:n])); e != nil {
 				ws.Close()
 				break
@@ -470,7 +476,13 @@ func (t *TCP) multiplexed(ws *websocket.Conn) {
 				continue
 			}
 			if len(payload) == 0 {
-				t.remove(id, p, ws, false)
+				// The remote side closed the connection. A slow local reader may still have
+				// queued bytes to receive, so forwardPeer closes it after them.
+				p.end()
+			} else if p.isEnding() {
+				// This answers bytes that crossed the close on the way. Closing the peer for
+				// it would drop what the local reader still has to receive.
+				continue
 			} else if !p.push(payload, 0) {
 				t.remove(id, p, ws, true)
 			}

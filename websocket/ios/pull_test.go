@@ -97,3 +97,14 @@ func TestPullSendsArchiveAndUnpacksAFolder(t *testing.T) {
 		t.Errorf("requests =\n%v\nwant\n%v", requests, want)
 	}
 }
+
+func TestFileURLSendsSpaceAsPercent20(t *testing.T) {
+	c := &Client{apiURL: "https://example.test/v1/ios_123"}
+	got, err := c.fileURL("files", "name", "Library/Application Support/a+b.json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "https://example.test/v1/ios_123/files?name=Library%2FApplication%20Support%2Fa%2Bb.json"; got != want {
+		t.Fatalf("fileURL = %q, want %q", got, want)
+	}
+}
