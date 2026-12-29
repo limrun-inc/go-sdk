@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"os"
 	"os/exec"
 	"sync"
 )
@@ -50,7 +51,12 @@ func (t *ADB) Start() error {
 	if err != nil {
 		return err
 	}
-	out, err := exec.Command(t.ADBPath, "connect", t.Addr()).CombinedOutput() // #nosec G204 -- caller-chosen adb binary with fixed connect arguments to a loopback address.
+	cmd := exec.Command(t.ADBPath, "connect", t.Addr()) // #nosec G204 -- caller-chosen adb binary with fixed connect arguments to a loopback address.
+	// An adb server started by this command lets several packets per stream be
+	// in flight, which makes shell and exec-out output about ten times faster over
+	// the tunnel. A server that is already running keeps its own setting.
+	cmd.Env = append(os.Environ(), "ADB_BURST_MODE=1")
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Close()
 		return fmt.Errorf("failed to connect adb: %w %s", err, out)
