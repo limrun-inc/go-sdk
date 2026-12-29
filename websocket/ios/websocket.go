@@ -824,6 +824,12 @@ func (c *Client) ToggleKeyboard(ctx context.Context) error {
 	return err
 }
 
+// SetVoiceOver turns VoiceOver, the iOS screen reader, on or off. While it is on, its cursor frames
+// the current element on the screen. Taps still activate elements.
+func (c *Client) SetVoiceOver(ctx context.Context, enabled bool) error {
+	return c.call(ctx, "setVoiceOver", map[string]any{"enabled": enabled}, nil, 60*time.Second)
+}
+
 // LaunchApp launches an installed app by bundle identifier.
 //
 // By default the app is brought to the foreground if already running. Pass
