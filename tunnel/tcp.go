@@ -437,8 +437,28 @@ func (t *TCP) accept() {
 		}
 	}
 }
+
+// closeWait is how long a client may keep its side open after it was sent everything.
+const closeWait = 5 * time.Second
+
 func (t *TCP) forwardPeer(id uint32, p *tcpPeer, ws *websocket.Conn) {
-	go func() { _ = p.flush(t.ctx); t.remove(id, p, ws, true) }()
+	readDone := make(chan struct{})
+	defer close(readDone)
+	go func() {
+		if errors.Is(p.flush(t.ctx), io.EOF) {
+			// Closing at once while the client still sends would reset the connection and lose
+			// what it has yet to read, so it gets a moment to close its side first.
+			if conn, ok := p.conn.(*net.TCPConn); ok {
+				_ = conn.CloseWrite()
+			}
+			select {
+			case <-readDone:
+			case <-time.After(closeWait):
+			case <-t.ctx.Done():
+			}
+		}
+		t.remove(id, p, ws, true)
+	}()
 	buf := make([]byte, 32*1024)
 	for {
 		n, err := p.conn.Read(buf)
