@@ -125,8 +125,9 @@ type IosInstanceMetadata struct {
 	DisplayName    string            `json:"displayName"`
 	Labels         map[string]string `json:"labels"`
 	TerminatedAt   time.Time         `json:"terminatedAt" format:"date-time"`
-	// Billing cutoff for a deletion requested while the region is unavailable.
-	// Absent for normal regional deletions.
+	// When the deletion started, while the instance is terminating. For a deletion
+	// requested while the region was unavailable it is also the billing cutoff, and it
+	// stays after the instance is terminated.
 	TerminatingAt time.Time `json:"terminatingAt" format:"date-time"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
@@ -239,8 +240,9 @@ type IosInstanceStatus struct {
 	Sandbox                 IosInstanceStatusSandbox `json:"sandbox"`
 	SignedStreamURL         string                   `json:"signedStreamUrl"`
 	TargetHTTPPortURLPrefix string                   `json:"targetHttpPortUrlPrefix"`
-	// How the restore of Spec.Snapshot went and what the save will do. Present only on the
-	// create response; get and list do not carry it.
+	// How the restore of Spec.Snapshot went, and what the save will do or how it ended. New and
+	// Get return it. A terminated instance keeps the outcome of its save; empty then means no
+	// save ran or its outcome is unknown.
 	Snapshot IosInstanceSnapshot `json:"deviceState"`
 	// Machine-readable reason for instance termination. Present when state is
 	// "terminating" or "terminated". New values may be added over time, so treat any

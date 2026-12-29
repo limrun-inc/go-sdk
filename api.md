@@ -13,7 +13,7 @@ Create a client with `limrun.NewClient()`. It reads `LIM_API_KEY` and
 | Service | Methods |
 | --- | --- |
 | `AndroidInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete`, `CreateClient`, `ListSessionArtifacts` |
-| `IosInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete`, `CreateClient`, `ListSessionArtifacts` |
+| `IosInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete`, `CreateClient`, `ListSessionArtifacts`, `FollowSnapshot` |
 | `XcodeInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete`, `CreateClient`, `CreateClientWithCredentials`, `ListBuildLogs`, `ListBazelBuildLogs`, `GetSnapshot`, `BindSnapshotKey`, `FollowSnapshot` |
 | `GradleInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete`, `CreateClient`, `ListBuildLogs`, `GetSnapshot`, `BindSnapshotKey`, `FollowSnapshot` |
 | `MacosInstances` | `New`, `Get`, `List`, `ListAutoPaging`, `Update`, `Delete`, `CreateClient`, `CreateClientWithCredentials`, `GetSnapshot`, `FollowSnapshot` |
@@ -64,11 +64,16 @@ the key the instance saves under when it terminates. An `EncryptionKey`
 encrypts the save and decrypts the restore; Limrun stores no copy, so a lost key
 makes the snapshot unreadable.
 
-`FollowSnapshot` on the macOS, Windows and Chrome services reports the save an
-instance runs when it is deleted. Start it first and call `Delete` once `OnOpen`
-is called, because the instance stops reporting its save as soon as the save
-ends. A result with `Gone` set, or a `SnapshotSaveGoneError`, means the outcome
-is unknown.
+`FollowSnapshot` on the iOS, macOS, Windows and Chrome services reports the save
+an instance runs when it is deleted. Start it first and call `Delete` once
+`OnOpen` is called, to see every step. A save that succeeded ends as `saved` on
+iOS and as `published` on the others. A result with `Gone` set, or a
+`SnapshotSaveGoneError`, means the outcome is unknown.
+
+A deleted instance is `terminating` while it shuts down, which includes the
+save, and `Get` returns the outcome once it is `terminated`. Wait for
+`terminated` or for `FollowSnapshot` before you create an instance from the same
+key.
 
 A Windows disk snapshot works the same way, as an asset of kind
 `WindowsSnapshot` (`AssetListParamsKindFilterWindowsSnapshot`) that restores only

@@ -116,6 +116,73 @@ func TestFollowSnapshotReportsTheSaveOutcome(t *testing.T) {
 	})
 }
 
+func TestFollowSnapshotOfAnIosInstanceEndsWhenSaved(t *testing.T) {
+	c := saveServer(t, "/v1/ios_instances/id_1/snapshot",
+		[2]string{"snapshot", `{"restore":{"phase":"restored"},"save":{"phase":"idle"}}`},
+		[2]string{"snapshot", `{"restore":{"phase":"restored"},"save":{"phase":"requested"}}`},
+		[2]string{"snapshot", `{"restore":{"phase":"restored"},"save":{"phase":"saved","sizeBytes":42}}`})
+	var phases []string
+	got, err := c.IosInstances.FollowSnapshot(context.Background(), "id_1", limrun.SnapshotSaveFollowOptions[limrun.IosInstanceSnapshot]{
+		Timeout:  5 * time.Second,
+		OnUpdate: func(s limrun.IosInstanceSnapshot) { phases = append(phases, s.Save.Phase) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Gone || got.Snapshot.Save.Phase != "saved" || got.Snapshot.Save.SizeBytes == nil || *got.Snapshot.Save.SizeBytes != 42 {
+		t.Errorf("outcome = %+v", got)
+	}
+	if !reflect.DeepEqual(phases, []string{"idle", "requested", "saved"}) {
+		t.Errorf("updates = %q", phases)
+	}
+}
+
+func TestFollowSnapshotReadsTheRecordedOutcomeOfAGoneInstance(t *testing.T) {
+	ctx := context.Background()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/ios_instances/id_1":
+			_, _ = fmt.Fprint(w, `{"status":{"state":"terminated","deviceState":{"restore":{"phase":"empty"},"save":{"phase":"saved"}}}}`)
+		case "/v1/chrome_instances/id_1":
+			_, _ = fmt.Fprint(w, `{"status":{"state":"terminated","snapshot":{"save":{"phase":"failed","reason":"transport"}}}}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(server.Close)
+	c := limrun.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("key"))
+	ios, err := c.IosInstances.FollowSnapshot(ctx, "id_1", limrun.SnapshotSaveFollowOptions[limrun.IosInstanceSnapshot]{})
+	if err != nil || ios.Gone || ios.Snapshot.Save.Phase != "saved" {
+		t.Errorf("iOS: %+v, %v", ios, err)
+	}
+	chrome, err := c.ChromeInstances.FollowSnapshot(ctx, "id_1", limrun.SnapshotSaveFollowOptions[limrun.ChromeInstanceStatusSnapshot]{})
+	if err != nil || chrome.Gone || chrome.Snapshot.Save == nil || chrome.Snapshot.Save.Reason != "transport" {
+		t.Errorf("Chrome: %+v, %v", chrome, err)
+	}
+}
+
+func TestFollowSnapshotStopsReadingTheRecordedOutcomeAtTheTimeout(t *testing.T) {
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/ios_instances/id_1" {
+			<-release
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { close(release) })
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c := limrun.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("key"))
+	_, err := c.IosInstances.FollowSnapshot(ctx, "id_1", limrun.SnapshotSaveFollowOptions[limrun.IosInstanceSnapshot]{Timeout: 200 * time.Millisecond})
+	var gone *limrun.SnapshotSaveGoneError
+	if !errors.As(err, &gone) {
+		t.Errorf("err = %v, want SnapshotSaveGoneError", err)
+	}
+}
+
 func TestFollowSnapshotTellsAnUnknownOutcomeApart(t *testing.T) {
 	ctx := context.Background()
 	uploading := `{"save":{"phase":"uploading"}}`

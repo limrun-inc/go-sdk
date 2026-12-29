@@ -30,8 +30,9 @@ type IosSnapshotRestoreStatus struct {
 	// starts clean and the save creates the snapshot. "failed" leaves the instance ready with
 	// saving disabled, because the restore may have left partial state. "pending" has not
 	// finished; in client mode it stays pending until the caller reports the restore done.
+	// "disabled" means no key is set.
 	//
-	// Any of "pending", "restored", "empty", "failed".
+	// Any of "disabled", "pending", "restored", "empty", "failed".
 	Phase string `json:"phase"`
 	// Client restore mode only: pass it to the simulator's importDeviceState command. An empty
 	// string means nothing is saved. It is a presigned URL, so do not log it.
@@ -52,8 +53,7 @@ type IosSnapshotSaveStatus struct {
 	SizeBytes *int64 `json:"sizeBytes,omitempty"`
 }
 
-// IosInstanceSnapshot is how the restore went and what the save will do. Only the create
-// response carries it.
+// IosInstanceSnapshot is how the restore went, and what the save will do or how it ended.
 type IosInstanceSnapshot struct {
 	Restore IosSnapshotRestoreStatus `json:"restore"`
 	Save    IosSnapshotSaveStatus    `json:"save"`
