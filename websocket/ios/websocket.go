@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/limrun-inc/go-sdk/internal/token"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -172,10 +173,18 @@ func WithWebSocketDialer(dialer *websocket.Dialer) Option {
 	return func(c *Client) { c.websocketDialer = dialer }
 }
 
+// WithTokenSource sets the function that returns the current instance token. It wins over the token
+// given to the client. It runs for every request, connection and reconnect, so return a token you
+// already hold while it is valid. An error counts as a failed attempt.
+func WithTokenSource(source func(context.Context) (string, error)) Option {
+	return func(c *Client) { c.tokenSource = source }
+}
+
 // Client is a WebSocket client for interacting with a Limrun iOS instance.
 type Client struct {
 	apiURL          string
 	token           string
+	tokenSource     token.Source
 	logger          *slog.Logger
 	httpClient      *http.Client
 	websocketDialer *websocket.Dialer
@@ -410,10 +419,10 @@ func NewClient(apiURL, token string, opts ...Option) (*Client, error) {
 
 // newClient is a Client with NewClient's defaults and opts, not yet connected. The calls that
 // need only HTTP use it as it is.
-func newClient(apiURL, token string, opts ...Option) *Client {
+func newClient(apiURL, fixed string, opts ...Option) *Client {
 	c := &Client{
 		apiURL:             apiURL,
-		token:              token,
+		token:              fixed,
 		logger:             slog.Default(),
 		httpClient:         proxy.Client(),
 		keepAliveSessionID: newSessionID(),
@@ -422,6 +431,7 @@ func newClient(apiURL, token string, opts ...Option) *Client {
 	for _, opt := range opts {
 		opt(c)
 	}
+	c.httpClient = token.HTTPClient(c.httpClient, c.tokenSource)
 	return c
 }
 
@@ -456,7 +466,7 @@ func (c *Client) connect() error {
 	if err != nil {
 		return err
 	}
-	c.transport, err = control.New(context.Background(), endpoint, control.Options{Dialer: c.websocketDialer, MaxReconnectAttempts: c.reconnectAttempts, ReconnectDelay: c.reconnectDelay, MaxReconnectDelay: c.maxReconnectDelay, OnMessage: c.handleMessage, OnDisconnect: c.failExecutions, OnPermanentDisconnect: func() { c.notifications.Range(func(k, v any) bool { c.notifications.Delete(k); return true }) }})
+	c.transport, err = control.New(context.Background(), endpoint, control.Options{TokenSource: c.tokenSource, Dialer: c.websocketDialer, MaxReconnectAttempts: c.reconnectAttempts, ReconnectDelay: c.reconnectDelay, MaxReconnectDelay: c.maxReconnectDelay, OnMessage: c.handleMessage, OnDisconnect: c.failExecutions, OnPermanentDisconnect: func() { c.notifications.Range(func(k, v any) bool { c.notifications.Delete(k); return true }) }})
 	return err
 }
 func (c *Client) Close() error {

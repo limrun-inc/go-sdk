@@ -206,7 +206,7 @@ func jitter(delay time.Duration) time.Duration {
 func (c *Connector) control(endpoint string) {
 	for c.ctx.Err() == nil {
 		handshakeCtx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
-		ws, err := dialWebSocket(handshakeCtx, endpoint, c.opts.Token, c.opts.WebSocketDialer)
+		ws, err := dialWebSocket(handshakeCtx, endpoint, c.opts.Token, nil, c.opts.WebSocketDialer)
 		cancel()
 		prompt := false
 		reason := ""

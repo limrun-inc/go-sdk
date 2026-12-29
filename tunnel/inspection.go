@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/limrun-inc/go-sdk/internal/token"
 	"io"
 	"math"
 	"net/http"
@@ -36,6 +37,9 @@ type InspectionEvent struct {
 	Data                 map[string]any
 }
 type InspectionStreamOptions struct {
+	// TokenSource returns the current instance token and wins over the one in the endpoint. It runs
+	// for every connect and reconnect. An error counts as a failed attempt.
+	TokenSource                              func(context.Context) (string, error)
 	OnEvent                                  func(InspectionEvent)
 	OnError                                  func(error)
 	HTTPClient                               *http.Client
@@ -142,7 +146,18 @@ func FollowInspectionEvents(ctx context.Context, endpoint string, opts Inspectio
 			safeEvent(opts.OnEvent, InspectionEvent{Type: "gap", Sequence: to, Gap: &InspectionGap{from, to, fmt.Sprintf("Inspection stream gap: missing sequences %d-%d", from, to)}}, opts.OnError)
 		}
 		for ctx.Err() == nil {
-			req, e := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
+			current, e := token.Endpoint(ctx, endpoint, opts.TokenSource)
+			if e != nil {
+				if ctx.Err() != nil {
+					return
+				}
+				safeError(opts.OnError, fmt.Errorf("getting the instance token: %w", e))
+				if !wait(ctx, retry) {
+					return
+				}
+				continue
+			}
+			req, e := http.NewRequestWithContext(ctx, "GET", current, nil)
 			if e != nil {
 				safeError(opts.OnError, e)
 				return

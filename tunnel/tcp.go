@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/limrun-inc/go-sdk/internal/token"
 	"io"
 	"net"
 	"net/http"
@@ -67,6 +68,9 @@ func (s *connectionState) subscribe(f func(ConnectionState)) func() {
 }
 
 type TCPOptions struct {
+	// TokenSource returns the current instance token and wins over the token given beside these
+	// options. It runs for every connect and reconnect. An error counts as a failed attempt.
+	TokenSource func(context.Context) (string, error)
 	// WebSocketDialer controls WebSocket connections. Nil uses the SDK default.
 	// A custom dialer controls its own proxy settings and must not be modified during use.
 	WebSocketDialer                   *websocket.Dialer
@@ -138,11 +142,15 @@ func decodeMessage(b []byte) (uint32, []byte, error) {
 	}
 	return id, b[4:], nil
 }
-func dialWebSocket(ctx context.Context, remote, token string, dialer *websocket.Dialer) (*websocket.Conn, error) {
+func dialWebSocket(ctx context.Context, remote, fixed string, source token.Source, dialer *websocket.Dialer) (*websocket.Conn, error) {
+	current, err := token.Current(ctx, fixed, source)
+	if err != nil {
+		return nil, fmt.Errorf("getting the instance token: %w", err)
+	}
 	if dialer == nil {
 		dialer = proxy.WebSocketDialer(remote)
 	}
-	ws, res, err := dialer.DialContext(ctx, remote, http.Header{"Authorization": []string{"Bearer " + token}})
+	ws, res, err := dialer.DialContext(ctx, remote, http.Header{"Authorization": []string{"Bearer " + current}})
 	if err != nil && res != nil {
 		var body string
 		if res.Body != nil {
@@ -333,7 +341,7 @@ func startTCPListener(ctx context.Context, listener net.Listener, remote, token 
 		q.Set("mode", "multiplexed")
 		u.RawQuery = q.Encode()
 		t.remote = u.String()
-		ws, err := dialWebSocket(ctx, t.remote, token, opts.WebSocketDialer)
+		ws, err := dialWebSocket(ctx, t.remote, token, opts.TokenSource, opts.WebSocketDialer)
 		if err != nil {
 			t.Close()
 			return nil, err
@@ -534,7 +542,7 @@ func (t *TCP) multiplexed(ws *websocket.Conn) {
 			attempt++
 			t.state.set(Connecting)
 			var err error
-			ws, err = dialWebSocket(t.ctx, t.remote, t.token, t.opts.WebSocketDialer)
+			ws, err = dialWebSocket(t.ctx, t.remote, t.token, t.opts.TokenSource, t.opts.WebSocketDialer)
 			if err == nil {
 				attempt = 0
 				t.setWS(ws)
@@ -602,7 +610,7 @@ func (t *TCP) singleton(id uint32, p *tcpPeer) {
 	attempt := 0
 	for ctx.Err() == nil {
 		t.state.set(Connecting)
-		ws, e := dialWebSocket(ctx, u.String(), t.token, t.opts.WebSocketDialer)
+		ws, e := dialWebSocket(ctx, u.String(), t.token, t.opts.TokenSource, t.opts.WebSocketDialer)
 		if e == nil {
 			attempt = 0
 			t.setWS(ws)
@@ -641,6 +649,9 @@ func (t *TCP) singleton(id uint32, p *tcpPeer) {
 }
 
 type ReverseTCPOptions struct {
+	// TokenSource returns the current instance token and wins over the token given beside these
+	// options. It runs for every connect. An error counts as a failed attempt.
+	TokenSource func(context.Context) (string, error)
 	// WebSocketDialer controls WebSocket connections. Nil uses the SDK default.
 	// A custom dialer controls its own proxy settings and must not be modified during use.
 	WebSocketDialer                              *websocket.Dialer
@@ -687,7 +698,7 @@ func StartReverseTCP(ctx context.Context, remote, token string, opts ReverseTCPO
 		opts.ConnectTimeout = 10 * time.Second
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	ws, err := dialWebSocket(ctx, remote, token, opts.WebSocketDialer)
+	ws, err := dialWebSocket(ctx, remote, token, opts.TokenSource, opts.WebSocketDialer)
 	if err != nil {
 		cancel()
 		return nil, err

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/limrun-inc/go-sdk/internal/token"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -43,10 +44,12 @@ const (
 )
 
 type Options struct {
-	MaxReconnectAttempts  int
-	ReconnectDelay        time.Duration
-	MaxReconnectDelay     time.Duration
-	Dialer                *websocket.Dialer
+	MaxReconnectAttempts int
+	ReconnectDelay       time.Duration
+	MaxReconnectDelay    time.Duration
+	Dialer               *websocket.Dialer
+	// TokenSource returns the current token for each connection. Nil keeps the endpoint's own.
+	TokenSource           token.Source
 	OnMessage             func(json.RawMessage) bool
 	OnDisconnect          func(error)
 	OnPermanentDisconnect func()
@@ -111,7 +114,7 @@ func New(ctx context.Context, endpoint string, opts Options) (*Client, error) {
 	}
 	lifetime, cancel := context.WithCancel(context.Background())
 	c := &Client{endpoint: endpoint, opts: opts, state: Connecting, pending: make(map[string]chan reply), listeners: make(map[string]func(State)), ctx: lifetime, cancel: cancel}
-	ws, res, err := opts.Dialer.DialContext(ctx, endpoint, http.Header{})
+	ws, res, err := c.dial(ctx)
 	if err != nil {
 		cancel()
 		if res != nil && res.Body != nil {
@@ -123,6 +126,29 @@ func New(ctx context.Context, endpoint string, opts Options) (*Client, error) {
 	c.state = Connected
 	go c.run(ws)
 	return c, nil
+}
+
+// dial connects to the endpoint with the current token.
+func (c *Client) dial(ctx context.Context) (*websocket.Conn, *http.Response, error) {
+	endpoint, err := token.Endpoint(ctx, c.endpoint, c.opts.TokenSource)
+	if err != nil {
+		return nil, nil, fmt.Errorf("getting the instance token: %w", err)
+	}
+	c.mu.Lock()
+	c.endpoint = endpoint
+	c.mu.Unlock()
+	return c.opts.Dialer.DialContext(ctx, endpoint, http.Header{})
+}
+
+// Token is the token of the latest connection.
+func (c *Client) Token() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	u, err := url.Parse(c.endpoint)
+	if err != nil {
+		return ""
+	}
+	return u.Query().Get("token")
 }
 func (c *Client) State() State { c.mu.Lock(); defer c.mu.Unlock(); return c.state }
 func (c *Client) OnStateChange(fn func(State)) func() {
@@ -380,7 +406,7 @@ func (c *Client) run(ws *websocket.Conn) {
 				return
 			case <-timer.C:
 			}
-			next, res, dialErr := c.opts.Dialer.DialContext(c.ctx, c.endpoint, http.Header{})
+			next, res, dialErr := c.dial(c.ctx)
 			if dialErr != nil {
 				if res != nil {
 					if res.Body != nil {

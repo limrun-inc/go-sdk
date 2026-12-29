@@ -22,6 +22,9 @@ func IsTerminalDestinationTunnelError(err error) bool {
 }
 
 type DestinationOptions struct {
+	// TokenSource returns the current instance token and wins over the token given beside these
+	// options. It runs for every connect, and for the inspection stream's reconnects. An error counts as a failed attempt.
+	TokenSource func(context.Context) (string, error)
 	// WebSocketDialer controls WebSocket connections. Nil uses the SDK default.
 	// A custom dialer controls its own proxy settings and must not be modified during use.
 	WebSocketDialer   *websocket.Dialer
@@ -123,7 +126,7 @@ func StartDestinationTCP(ctx context.Context, remote, token string, opts Destina
 	ctx, cancel := context.WithCancel(ctx)
 	handshakeCtx, stop := context.WithTimeout(ctx, opts.HandshakeTimeout)
 	defer stop()
-	ws, err := dialWebSocket(handshakeCtx, remote, token, opts.WebSocketDialer)
+	ws, err := dialWebSocket(handshakeCtx, remote, token, opts.TokenSource, opts.WebSocketDialer)
 	if err != nil {
 		cancel()
 		return nil, err
@@ -175,7 +178,7 @@ func StartDestinationTCP(ctx context.Context, remote, token string, opts Destina
 	}
 	interrupt()
 	if inspection.Enabled && (opts.OnInspectionEvent != nil || opts.OnInspectionError != nil) {
-		t.InspectionStream, err = StartInspectionStream(ctx, remote, t.TunnelID, token, InspectionStreamOptions{OnEvent: opts.OnInspectionEvent, OnError: opts.OnInspectionError})
+		t.InspectionStream, err = StartInspectionStream(ctx, remote, t.TunnelID, token, InspectionStreamOptions{TokenSource: opts.TokenSource, OnEvent: opts.OnInspectionEvent, OnError: opts.OnInspectionError})
 		if err != nil {
 			safeError(opts.OnInspectionError, err)
 		}

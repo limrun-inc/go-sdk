@@ -326,6 +326,9 @@ func (c Client) StartPortForward(ctx context.Context, localPort, remotePort int,
 	if o.WebSocketDialer == nil {
 		o.WebSocketDialer = c.Dialer
 	}
+	if o.TokenSource == nil {
+		o.TokenSource = c.HTTP.TokenSource
+	}
 	remote, err := PortForwardURL(c.HTTP.URL, remotePort)
 	if err != nil {
 		return nil, err

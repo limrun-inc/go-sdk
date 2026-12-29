@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/limrun-inc/go-sdk/internal/token"
 	"io"
 	"net/http"
 	"sync"
@@ -110,6 +111,10 @@ func (c *Client) startLogStream(ctx context.Context, subscribe map[string]any, t
 	wsURL, err := signalingURL(c.apiURL, c.token)
 	if err != nil {
 		return nil, err
+	}
+	wsURL, err = token.Endpoint(ctx, wsURL, c.tokenSource)
+	if err != nil {
+		return nil, fmt.Errorf("getting the instance token: %w", err)
 	}
 
 	dialer := c.websocketDialer

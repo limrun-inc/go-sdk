@@ -49,7 +49,7 @@ func (c *Client) StartReverseTunnel(ctx context.Context, opts ReverseTunnelOptio
 	if e != nil {
 		return nil, e
 	}
-	return tunnel.StartReverseTCP(ctx, remote, c.token, tunnel.ReverseTCPOptions{WebSocketDialer: c.websocketDialer, LocalHost: opts.LocalHost, LocalPort: opts.LocalPort})
+	return tunnel.StartReverseTCP(ctx, remote, c.token, tunnel.ReverseTCPOptions{TokenSource: c.tokenSource, WebSocketDialer: c.websocketDialer, LocalHost: opts.LocalHost, LocalPort: opts.LocalPort})
 }
 func (c *Client) StartTunnel(ctx context.Context, opts TunnelOptions) (*tunnel.Destination, error) {
 	remote, e := tunnel.DestinationURL(c.apiURL)
@@ -61,6 +61,9 @@ func (c *Client) StartTunnel(ctx context.Context, opts TunnelOptions) (*tunnel.D
 	}
 	if opts.WebSocketDialer == nil {
 		opts.WebSocketDialer = c.websocketDialer
+	}
+	if opts.TokenSource == nil {
+		opts.TokenSource = c.tokenSource
 	}
 	return tunnel.StartDestinationTCP(ctx, remote, c.token, opts)
 }
@@ -84,7 +87,7 @@ func (c *Client) StartHTTPProxy(opts HTTPProxyOptions) (int, error) {
 	if e := tunnel.AssertPort(opts.LocalPort, "localPort", 1, 65535); e != nil {
 		return 0, e
 	}
-	proxy, e := tunnel.StartHTTPProxy(tunnel.HTTPProxyOptions{LocalPort: opts.LocalPort, RemoteBaseURL: opts.RemoteBaseURL, Headers: http.Header{"Authorization": []string{"Bearer " + c.token}}})
+	proxy, e := tunnel.StartHTTPProxy(tunnel.HTTPProxyOptions{LocalPort: opts.LocalPort, RemoteBaseURL: opts.RemoteBaseURL, TokenSource: c.tokenSource, Headers: http.Header{"Authorization": []string{"Bearer " + c.token}}})
 	if e != nil {
 		return 0, e
 	}
@@ -102,7 +105,7 @@ func (c *Client) StartForwardHTTPProxy(opts ForwardHTTPProxyOptions) (int, error
 	if e := tunnel.AssertPort(opts.MatchPort, "matchPort", 1, 65535); e != nil {
 		return 0, e
 	}
-	proxy, e := tunnel.StartForwardHTTPProxy(tunnel.ForwardHTTPProxyOptions{MatchPort: opts.MatchPort, RemoteBaseURL: opts.RemoteBaseURL, Headers: http.Header{"Authorization": []string{"Bearer " + c.token}}})
+	proxy, e := tunnel.StartForwardHTTPProxy(tunnel.ForwardHTTPProxyOptions{MatchPort: opts.MatchPort, RemoteBaseURL: opts.RemoteBaseURL, TokenSource: c.tokenSource, Headers: http.Header{"Authorization": []string{"Bearer " + c.token}}})
 	if e != nil {
 		return 0, e
 	}

@@ -140,6 +140,7 @@ func httpClient(apiURL, token string, opts []Option) *Client {
 	for _, opt := range opts {
 		opt(c)
 	}
+	c.http = c.http.Renewing(c.http.TokenSource)
 	return c
 }
 
