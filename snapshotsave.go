@@ -137,6 +137,7 @@ func followSnapshotSave[T any](ctx context.Context, resource, id string, options
 	if timeout == 0 {
 		timeout = 12 * time.Minute
 	}
+	deadline := time.Now().Add(timeout)
 	last, gone, err := phaseStream[T]{
 		endpoint:  "v1/" + resource + "/" + url.PathEscape(id) + "/snapshot",
 		eventName: "snapshot",
@@ -165,7 +166,7 @@ func followSnapshotSave[T any](ctx context.Context, resource, id string, options
 	}
 	if gone {
 		// The save can end between two connections, and the instance keeps the outcome after it is gone.
-		if recorded, err := recordedSnapshotSave[T](ctx, resource, id, opts); err != nil {
+		if recorded, err := recordedSnapshotSave[T](ctx, deadline, resource, id, opts); err != nil {
 			return nil, err
 		} else if recorded != nil && IsSnapshotSaveTerminal(phase(*recorded)) {
 			if options.OnUpdate != nil {
@@ -181,8 +182,8 @@ func followSnapshotSave[T any](ctx context.Context, resource, id string, options
 }
 
 // recordedSnapshotSave returns the snapshot status a terminated instance keeps, or nil when nothing
-// says how its save ended. Only an ended ctx is an error.
-func recordedSnapshotSave[T any](ctx context.Context, resource, id string, opts []option.RequestOption) (*T, error) {
+// says how its save ended by the deadline. Only an ended ctx is an error.
+func recordedSnapshotSave[T any](ctx context.Context, deadline time.Time, resource, id string, opts []option.RequestOption) (*T, error) {
 	var instance struct {
 		Status struct {
 			Snapshot *T `json:"snapshot"`
@@ -190,7 +191,9 @@ func recordedSnapshotSave[T any](ctx context.Context, resource, id string, opts 
 			DeviceState *T `json:"deviceState"`
 		} `json:"status"`
 	}
-	if err := requestconfig.ExecuteNewRequest(ctx, http.MethodGet, "v1/"+resource+"/"+url.PathEscape(id), nil, &instance, opts...); err != nil {
+	readCtx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	if err := requestconfig.ExecuteNewRequest(readCtx, http.MethodGet, "v1/"+resource+"/"+url.PathEscape(id), nil, &instance, opts...); err != nil {
 		return nil, ctx.Err()
 	}
 	if instance.Status.DeviceState != nil {

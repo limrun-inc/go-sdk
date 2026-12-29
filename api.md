@@ -70,9 +70,10 @@ an instance runs when it is deleted. Start it first and call `Delete` once
 iOS and as `published` on the others. A result with `Gone` set, or a
 `SnapshotSaveGoneError`, means the outcome is unknown.
 
-An instance stays `terminating` until its save ends, and `Get` returns the
-outcome afterwards. Wait for `terminated` or for `FollowSnapshot` before you
-create an instance from the same key.
+A deleted instance is `terminating` while it shuts down, which includes the
+save, and `Get` returns the outcome once it is `terminated`. Wait for
+`terminated` or for `FollowSnapshot` before you create an instance from the same
+key.
 
 A Windows disk snapshot works the same way, as an asset of kind
 `WindowsSnapshot` (`AssetListParamsKindFilterWindowsSnapshot`) that restores only

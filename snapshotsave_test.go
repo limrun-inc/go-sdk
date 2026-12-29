@@ -162,6 +162,27 @@ func TestFollowSnapshotReadsTheRecordedOutcomeOfAGoneInstance(t *testing.T) {
 	}
 }
 
+func TestFollowSnapshotStopsReadingTheRecordedOutcomeAtTheTimeout(t *testing.T) {
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/ios_instances/id_1" {
+			<-release
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { close(release) })
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c := limrun.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("key"))
+	_, err := c.IosInstances.FollowSnapshot(ctx, "id_1", limrun.SnapshotSaveFollowOptions[limrun.IosInstanceSnapshot]{Timeout: 200 * time.Millisecond})
+	var gone *limrun.SnapshotSaveGoneError
+	if !errors.As(err, &gone) {
+		t.Errorf("err = %v, want SnapshotSaveGoneError", err)
+	}
+}
+
 func TestFollowSnapshotTellsAnUnknownOutcomeApart(t *testing.T) {
 	ctx := context.Background()
 	uploading := `{"save":{"phase":"uploading"}}`
