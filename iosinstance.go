@@ -225,9 +225,10 @@ func (r *IosInstanceSpecProxy) UnmarshalJSON(data []byte) error {
 
 type IosInstanceStatus struct {
 	// A signed token that grants only streaming on this instance: it opens the
-	// screen-streaming WebSocket and nothing else, so a browser can hold it while
-	// `token` stays on your backend. Create, get and list return it to callers with
-	// full control of the instance; get and list only while the instance runs.
+	// screen-streaming WebSocket and `adapters.t3code.url`, nothing else, so a browser
+	// can hold it while `token` stays on your backend. Create, get and list return it
+	// to callers with full control of the instance; get and list only while the
+	// instance runs.
 	StreamToken string `json:"streamToken"`
 
 	Token string `json:"token"`
@@ -257,7 +258,9 @@ type IosInstanceStatus struct {
 	//   - "Unknown": terminated for a cause the platform did not attribute, including
 	//     instances that failed to get ready during creation. See errorMessage for
 	//     details when available.
-	TerminationReason string `json:"terminationReason"`
+	TerminationReason string                `json:"terminationReason"`
+	Sidecar           InstanceSidecarStatus `json:"sidecar"`
+	Adapters          InstanceAdapters      `json:"adapters"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
 		StreamToken respjson.Field
@@ -273,6 +276,8 @@ type IosInstanceStatus struct {
 		TargetHTTPPortURLPrefix respjson.Field
 		Snapshot                respjson.Field
 		TerminationReason       respjson.Field
+		Sidecar                 respjson.Field
+		Adapters                respjson.Field
 		ExtraFields             map[string]respjson.Field
 		raw                     string
 	} `json:"-"`
@@ -406,6 +411,8 @@ type IosInstanceNewParamsSpec struct {
 	// permissions when it starts and keeps the value in memory; Limrun APIs never
 	// receive it. Together with TunnelHeaders, at most 16.
 	TunnelHeadersFromSecret map[string]string `json:"tunnelHeadersFromSecret,omitzero"`
+	// Servers to run next to the instance.
+	Sidecar InstanceSidecar `json:"sidecar,omitzero"`
 
 	// Keeps this app in the foreground after it is first observed there. This does not
 	// launch the app when the simulator starts. Once armed, closing or backgrounding

@@ -42,6 +42,25 @@ func field(m map[string]json.RawMessage, k string) string {
 	_ = json.Unmarshal(m[k], &s)
 	return s
 }
+func TestSetVoiceOverSendsTheStateAndReturnsTheError(t *testing.T) {
+	c := fixtureClient(t, func(ws *websocket.Conn, req map[string]json.RawMessage) {
+		reply := map[string]any{"id": field(req, "id"), "type": "setVoiceOverResult"}
+		// Turning it off must send false rather than leave the field out.
+		if field(req, "type") != "setVoiceOver" || string(req["enabled"]) != "false" {
+			reply["error"] = "VoiceOver did not start"
+		}
+		_ = ws.WriteJSON(reply)
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := c.SetVoiceOver(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetVoiceOver(ctx, true); err == nil || err.Error() != "VoiceOver did not start" {
+		t.Fatalf("SetVoiceOver(true) = %v, want the server's error", err)
+	}
+}
+
 func TestZeroCoordinatesAndEmptyTextReachWire(t *testing.T) {
 	requests := make(chan map[string]json.RawMessage, 4)
 	c := fixtureClient(t, func(ws *websocket.Conn, req map[string]json.RawMessage) {
