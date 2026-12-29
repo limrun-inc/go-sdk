@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.1](https://github.com/limrun-inc/go-sdk/compare/v0.37.0...v0.37.1) (2026-12-29)
+
+
+### Features
+
+* agent-device and T3 Code on instances, and VoiceOver on iOS ([#172](https://github.com/limrun-inc/go-sdk/issues/172)) ([2de2d39](https://github.com/limrun-inc/go-sdk/commit/2de2d399cc74d07419d48f5d70daf578ee8b222c))
+
 ## [0.37.0](https://github.com/limrun-inc/go-sdk/compare/v0.36.1...v0.37.0) (2026-12-29)
 
 
