@@ -4,6 +4,7 @@ package token
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -14,19 +15,6 @@ import (
 
 // Source returns the current instance token.
 type Source = func(context.Context) (string, error)
-
-// sourceError is a source's own failure. Its text can look like the instance refusing the token,
-// so a reconnect tells the two apart by type.
-type sourceError struct{ err error }
-
-func (e *sourceError) Error() string { return "getting the instance token: " + e.err.Error() }
-func (e *sourceError) Unwrap() error { return e.err }
-
-// SourceFailed reports whether err is a source's own failure, which a later attempt may not meet.
-func SourceFailed(err error) bool {
-	var failed *sourceError
-	return errors.As(err, &failed)
-}
 
 // sourceTimeout keeps a source that never answers from holding a reconnect forever.
 const sourceTimeout = 30 * time.Second
@@ -39,11 +27,12 @@ func Current(ctx context.Context, fixed string, source Source) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, sourceTimeout)
 	defer cancel()
 	current, err := source(ctx)
-	if err == nil && current == "" {
-		err = errors.New("the token source returned an empty token")
+	// A stray line break would otherwise reach the instance, whose refusal is final.
+	if err == nil && (current == "" || strings.ContainsFunc(current, func(r rune) bool { return r <= ' ' || r > '~' })) {
+		err = errors.New("the token source returned an empty or malformed token")
 	}
 	if err != nil {
-		return "", &sourceError{err}
+		return "", fmt.Errorf("getting the instance token: %w", err)
 	}
 	return current, nil
 }

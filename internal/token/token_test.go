@@ -52,14 +52,15 @@ func TestHTTPClientSendsTheTokenOnlyWhereARequestCarriesOne(t *testing.T) {
 
 func TestASourceThatGivesNoTokenFails(t *testing.T) {
 	sources := map[string]Source{
-		"empty": func(context.Context) (string, error) { return "", nil },
-		"hangs": func(ctx context.Context) (string, error) { <-ctx.Done(); return "", ctx.Err() },
+		"empty":      func(context.Context) (string, error) { return "", nil },
+		"line break": func(context.Context) (string, error) { return "fresh\n", nil },
+		"hangs":      func(ctx context.Context) (string, error) { <-ctx.Done(); return "", ctx.Err() },
 	}
 	for name, source := range sources {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				if _, err := Current(context.Background(), "", source); !SourceFailed(err) {
-					t.Errorf("error = %v, want the source's failure", err)
+				if _, err := Current(context.Background(), "", source); err == nil {
+					t.Error("the source gave no usable token, want an error")
 				}
 			})
 		})

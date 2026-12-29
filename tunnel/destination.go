@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/limrun-inc/go-sdk/internal/token"
 )
 
 type DestinationSessionError struct{ Code string }
@@ -83,7 +84,7 @@ func notify(ch chan struct{}) {
 	default:
 	}
 }
-func StartDestinationTCP(ctx context.Context, remote, token string, opts DestinationOptions) (*Destination, error) {
+func StartDestinationTCP(ctx context.Context, remote, fixed string, opts DestinationOptions) (*Destination, error) {
 	selectors, err := ParseSelectors(opts.Selectors, ValidateOptions{})
 	if err != nil {
 		return nil, err
@@ -125,9 +126,15 @@ func StartDestinationTCP(ctx context.Context, remote, token string, opts Destina
 		return nil, errors.New("tunnel timeouts must be positive")
 	}
 	ctx, cancel := context.WithCancel(ctx)
+	// The token source has a time limit of its own, so the handshake's starts after it.
+	current, err := token.Current(ctx, fixed, opts.TokenSource)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
 	handshakeCtx, stop := context.WithTimeout(ctx, opts.HandshakeTimeout)
 	defer stop()
-	ws, err := dialWebSocket(handshakeCtx, remote, token, opts.TokenSource, opts.WebSocketDialer)
+	ws, err := dialWebSocket(handshakeCtx, remote, current, nil, opts.WebSocketDialer)
 	if err != nil {
 		cancel()
 		return nil, err
@@ -179,7 +186,7 @@ func StartDestinationTCP(ctx context.Context, remote, token string, opts Destina
 	}
 	interrupt()
 	if inspection.Enabled && (opts.OnInspectionEvent != nil || opts.OnInspectionError != nil) {
-		t.InspectionStream, err = StartInspectionStream(ctx, remote, t.TunnelID, token, InspectionStreamOptions{TokenSource: opts.TokenSource, OnEvent: opts.OnInspectionEvent, OnError: opts.OnInspectionError})
+		t.InspectionStream, err = StartInspectionStream(ctx, remote, t.TunnelID, fixed, InspectionStreamOptions{TokenSource: opts.TokenSource, OnEvent: opts.OnInspectionEvent, OnError: opts.OnInspectionError})
 		if err != nil {
 			safeError(opts.OnInspectionError, err)
 		}

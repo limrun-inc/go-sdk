@@ -416,9 +416,6 @@ func (c *Client) run(ws *websocket.Conn) {
 						break
 					}
 				}
-				if IsRefusal(dialErr) {
-					break
-				}
 				continue
 			}
 			c.mu.Lock()
@@ -445,11 +442,6 @@ func (c *Client) run(ws *websocket.Conn) {
 }
 
 var upgradeStatus = regexp.MustCompile(`(?i)(?:unexpected server response:|unexpected status(?: code)?[: ]|http[ /][0-9.]+)\s*(\d{3})`)
-
-// IsRefusal reports whether err from a connect is the instance refusing it, which a retry cannot fix.
-func IsRefusal(err error) bool {
-	return !token.SourceFailed(err) && IsNonRetryableError(err.Error())
-}
 
 func IsNonRetryableError(s string) bool {
 	m := upgradeStatus.FindStringSubmatch(s)

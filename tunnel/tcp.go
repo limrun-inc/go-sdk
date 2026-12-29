@@ -163,12 +163,26 @@ func dialWebSocket(ctx context.Context, remote, fixed string, source token.Sourc
 		}
 		if body != "" {
 			//lint:ignore ST1005 Match the TypeScript ws error text consumed by UpgradeStatus.
-			return nil, fmt.Errorf("Unexpected server response: %d: %s: %w", res.StatusCode, body, err)
+			return nil, &upgradeError{res.StatusCode, fmt.Errorf("Unexpected server response: %d: %s: %w", res.StatusCode, body, err)}
 		}
 		//lint:ignore ST1005 Match the TypeScript ws error text consumed by UpgradeStatus.
-		return nil, fmt.Errorf("Unexpected server response: %d: %w", res.StatusCode, err)
+		return nil, &upgradeError{res.StatusCode, fmt.Errorf("Unexpected server response: %d: %w", res.StatusCode, err)}
 	}
 	return ws, err
+}
+
+// upgradeError is the instance answering a connect with an HTTP status.
+type upgradeError struct {
+	status int
+	error
+}
+
+func (e *upgradeError) Unwrap() error { return e.error }
+
+// isRefusal reports whether the instance refused a connect, which a retry cannot fix.
+func isRefusal(err error) bool {
+	var upgrade *upgradeError
+	return errors.As(err, &upgrade) && upgrade.status >= 400 && upgrade.status < 500
 }
 func IsNonRetryableError(message string) bool {
 	return control.IsNonRetryableError(message)
@@ -548,7 +562,7 @@ func (t *TCP) multiplexed(ws *websocket.Conn) {
 				t.setWS(ws)
 				break
 			}
-			if control.IsRefusal(err) {
+			if isRefusal(err) {
 				t.Close()
 				return
 			}
@@ -629,7 +643,7 @@ func (t *TCP) singleton(id uint32, p *tcpPeer) {
 			stop()
 			ws.Close()
 			t.setWS(nil)
-		} else if control.IsRefusal(e) {
+		} else if isRefusal(e) {
 			t.Close()
 			return
 		}

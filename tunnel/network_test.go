@@ -20,6 +20,23 @@ import (
 
 func wsURL(s string) string { return "ws" + strings.TrimPrefix(s, "http") }
 
+func TestDestinationHandshakeLimitExcludesTheTokenSource(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+	const limit = 200 * time.Millisecond
+	_, err := StartDestinationTCP(context.Background(), wsURL(server.URL), "", DestinationOptions{
+		Selectors:        []string{"127.0.0.1:80"},
+		HandshakeTimeout: limit,
+		TokenSource: func(context.Context) (string, error) {
+			time.Sleep(limit + 50*time.Millisecond)
+			return "fresh", nil
+		},
+	})
+	if err == nil || UpgradeStatus(err.Error()) != http.StatusNotFound {
+		t.Fatalf("error = %v, want the server's 404", err)
+	}
+}
+
 func TestRejectedWebSocketUpgradeRetainsStatus(t *testing.T) {
 	for _, status := range []int{http.StatusUnauthorized, http.StatusNotFound, http.StatusTooManyRequests, http.StatusServiceUnavailable} {
 		for _, body := range []string{"", "upgrade rejected"} {

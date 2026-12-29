@@ -154,7 +154,8 @@ reconnect or a new request needs a valid one. When a client or tunnel runs longe
 that, add `ios.WithTokenSource`, `android.WithTokenSource` or `build.WithTokenSource`
 with a function that returns the current token. It runs for every connection and
 request, so return a token you already hold while it is valid.
-No token within 30 seconds counts as a failed attempt.
+The function must stop when its context ends, which happens after 30 seconds. An error or
+an empty token counts as a failed attempt.
 
 Xcode and Gradle instance services also provide `CreateClient`, with build
 operations defined in the `build` package. `MacosInstances.CreateClient` returns
