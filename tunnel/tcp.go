@@ -241,6 +241,11 @@ func (p *tcpPeer) end() {
 	default:
 	}
 }
+func (p *tcpPeer) isEnding() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.ending
+}
 func (p *tcpPeer) close() {
 	p.mu.Lock()
 	if p.closed {
@@ -432,18 +437,44 @@ func (t *TCP) accept() {
 		}
 	}
 }
+
+// closeWait is how long a client may keep its side open after it was sent everything.
+const closeWait = 5 * time.Second
+
 func (t *TCP) forwardPeer(id uint32, p *tcpPeer, ws *websocket.Conn) {
-	go func() { _ = p.flush(t.ctx); t.remove(id, p, ws, true) }()
+	readDone := make(chan struct{})
+	defer close(readDone)
+	go func() {
+		if errors.Is(p.flush(t.ctx), io.EOF) {
+			// Closing at once while the client still sends would reset the connection and lose
+			// what it has yet to read, so it gets a moment to close its side first.
+			if conn, ok := p.conn.(*net.TCPConn); ok {
+				_ = conn.CloseWrite()
+			}
+			select {
+			case <-readDone:
+			case <-time.After(closeWait):
+			case <-t.ctx.Done():
+			}
+		}
+		t.remove(id, p, ws, true)
+	}()
 	buf := make([]byte, 32*1024)
 	for {
 		n, err := p.conn.Read(buf)
-		if n > 0 {
+		// The remote side opens a new connection for data on one it already closed.
+		if n > 0 && !p.isEnding() {
 			if e := t.send(ws, websocket.BinaryMessage, encodeMessage(id, buf[:n])); e != nil {
 				ws.Close()
 				break
 			}
 		}
 		if err != nil {
+			// The client finished sending while it still receives the end of the response.
+			// The flush above removes the peer after that.
+			if errors.Is(err, io.EOF) && p.isEnding() {
+				return
+			}
 			break
 		}
 	}
@@ -470,7 +501,13 @@ func (t *TCP) multiplexed(ws *websocket.Conn) {
 				continue
 			}
 			if len(payload) == 0 {
-				t.remove(id, p, ws, false)
+				// The remote side closed the connection. A slow local reader may still have
+				// queued bytes to receive, so forwardPeer closes it after them.
+				p.end()
+			} else if p.isEnding() {
+				// This answers bytes that crossed the close on the way. Closing the peer for
+				// it would drop what the local reader still has to receive.
+				continue
 			} else if !p.push(payload, 0) {
 				t.remove(id, p, ws, true)
 			}
