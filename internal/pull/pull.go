@@ -101,7 +101,7 @@ func Save(body io.Reader, header http.Header, target string) (*Result, error) {
 }
 
 // WriteFile streams body to target. An earlier file stays as it was when the transfer fails.
-// Mode 0 gives a new file's usual permissions.
+// Mode 0 leaves the permissions to the umask, as os.Create does.
 func WriteFile(body io.Reader, target string, mode os.FileMode) error {
 	dir := filepath.Dir(target)
 	// #nosec G301 -- creates the parent folder of the caller's chosen pull destination.
@@ -110,7 +110,7 @@ func WriteFile(body io.Reader, target string, mode os.FileMode) error {
 	}
 	create := mode
 	if mode == 0 {
-		create = 0o644
+		create = 0o666
 	}
 	// Unlike os.CreateTemp, this lets the umask narrow the permissions.
 	name := filepath.Join(dir, fmt.Sprintf(".lim-pull-%d-%d", os.Getpid(), rand.Uint64()))
@@ -135,39 +135,49 @@ func WriteFile(body io.Reader, target string, mode os.FileMode) error {
 }
 
 // ReplaceFile streams body to target like WriteFile, but follows a symlink and keeps the permissions
-// of the file it replaces.
+// of the file it replaces. The rename needs write access to the folder as well as to the file.
 func ReplaceFile(body io.Reader, target string) error {
-	info, err := os.Stat(target)
+	// Opening the file first refuses a read-only one, which a rename would replace.
+	f, err := os.OpenFile(target, os.O_WRONLY, 0) // #nosec G304 -- writes to the local path the caller asked to download into.
 	if errors.Is(err, fs.ErrNotExist) {
-		link, err := os.Readlink(target)
-		if err != nil {
-			return WriteFile(body, target, 0)
-		}
-		// The symlink points at a file that does not exist yet.
-		if !filepath.IsAbs(link) {
-			link = filepath.Join(filepath.Dir(target), link)
-		}
-		return ReplaceFile(body, link)
+		return createFile(body, target)
 	}
 	if err != nil {
 		return err
 	}
-	if info.Mode().IsRegular() {
-		if target, err = filepath.EvalSymlinks(target); err != nil {
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		// A device or a pipe, such as /dev/null, is written to; a rename would replace it.
+		_, err = io.Copy(f, body)
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	if target, err = filepath.EvalSymlinks(target); err != nil {
+		return err
+	}
+	return WriteFile(body, target, info.Mode().Perm())
+}
+
+// createFile streams body to a target that does not exist, or that is a symlink to such a file.
+func createFile(body io.Reader, target string) error {
+	link, err := os.Readlink(target)
+	if err != nil {
+		return WriteFile(body, target, 0)
+	}
+	if !filepath.IsAbs(link) {
+		dir, err := filepath.EvalSymlinks(filepath.Dir(target))
+		if err != nil {
 			return err
 		}
-		return WriteFile(body, target, info.Mode().Perm())
+		link = filepath.Join(dir, link)
 	}
-	// A device or a pipe, such as /dev/null, is written to; a rename would replace it.
-	f, err := os.OpenFile(target, os.O_WRONLY, 0) // #nosec G304 -- writes to the local path the caller asked to download into.
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(f, body)
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	return err
+	return ReplaceFile(body, link)
 }
 
 // Unpack extracts a tar into dir, an existing folder. Entries are relative to

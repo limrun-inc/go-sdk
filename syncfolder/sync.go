@@ -622,7 +622,7 @@ func watch(ctx context.Context, root string, opts Options, synced <-chan struct{
 					return
 				}
 				if opts.Log != nil {
-					opts.Log("error", "syncFolder: watch error for "+absolute+": "+err.Error())
+					opts.Log("error", "syncFolder: watch error, later changes may not sync: "+absolute+": "+err.Error())
 				}
 			case e, ok := <-w.Events:
 				if !ok {

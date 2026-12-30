@@ -457,16 +457,7 @@ func BootstrapAndroidBasisCache(ctx context.Context, apkPath, basisDir string, o
 			return e
 		}
 		defer in.Close()
-		out, e := os.Create(basis) // #nosec G304 -- basis path is the APK's name inside the basis cache folder.
-		if e != nil {
-			return e
-		}
-		_, e = io.Copy(out, in)
-		closeErr := out.Close()
-		if e != nil {
-			return e
-		}
-		return closeErr
+		return pull.ReplaceFile(in, basis)
 	}
 	if len(seeds) == 0 {
 		err = os.Remove(basis)

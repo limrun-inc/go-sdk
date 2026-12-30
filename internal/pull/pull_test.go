@@ -284,3 +284,13 @@ func TestReplaceFileCreatesTheFileASymlinkPointsAt(t *testing.T) {
 		t.Fatal("the symlink was replaced")
 	}
 }
+
+func TestReplaceFileRefusesAReadOnlyFile(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "recording.mp4")
+	if err := os.WriteFile(target, []byte("previous"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReplaceFile(strings.NewReader("new"), target); !os.IsPermission(err) {
+		t.Fatalf("err = %v", err)
+	}
+}
