@@ -22,8 +22,15 @@ func MultiplexedWithWebSocketDialer(dialer *websocket.Dialer) MultiplexedOption 
 	return func(t *Multiplexed) { t.websocketDialer = dialer }
 }
 
+// MultiplexedWithTokenSource sets the function that returns the current instance token. It wins over
+// the token given to NewMultiplexed and runs for every connect and reconnect.
+func MultiplexedWithTokenSource(source func(context.Context) (string, error)) MultiplexedOption {
+	return func(t *Multiplexed) { t.tokenSource = source }
+}
+
 type Multiplexed struct {
 	websocketDialer *websocket.Dialer
+	tokenSource     func(context.Context) (string, error)
 	RemoteURL       *url.URL
 	LocalPort       *int
 	Token           string
@@ -66,7 +73,7 @@ func (t *Multiplexed) Start() error {
 	if t.tcp != nil {
 		return nil
 	}
-	tcp, err := startTCPListener(context.Background(), t.listener, t.RemoteURL.String(), t.Token, TCPOptions{Mode: "multiplexed", WebSocketDialer: t.websocketDialer})
+	tcp, err := startTCPListener(context.Background(), t.listener, t.RemoteURL.String(), t.Token, TCPOptions{Mode: "multiplexed", WebSocketDialer: t.websocketDialer, TokenSource: t.tokenSource})
 	t.tcp = tcp
 	return err
 }

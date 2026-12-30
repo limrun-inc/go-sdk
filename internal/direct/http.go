@@ -13,6 +13,7 @@ import (
 
 	"github.com/limrun-inc/go-sdk/internal/apierror"
 	"github.com/limrun-inc/go-sdk/internal/proxy"
+	"github.com/limrun-inc/go-sdk/internal/token"
 )
 
 type HTTPError struct {
@@ -66,6 +67,16 @@ func ResponseError(operation string, res *http.Response, body string) *HTTPError
 type Client struct {
 	URL, Token string
 	HTTPClient *http.Client
+	// TokenSource is for connections that HTTPClient does not make, such as WebSockets. Renewing
+	// sets it, so that both use it.
+	TokenSource token.Source
+}
+
+// Renewing is c with the source's current token on every request and connection.
+func (c Client) Renewing(source token.Source) Client {
+	c.HTTPClient = token.HTTPClient(c.HTTPClient, source)
+	c.TokenSource = source
+	return c
 }
 
 func (c Client) Do(ctx context.Context, method, url string, body io.Reader, contentType string, length int64) (*http.Response, error) {

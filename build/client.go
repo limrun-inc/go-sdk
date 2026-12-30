@@ -34,7 +34,22 @@ func WithWebSocketDialer(dialer *websocket.Dialer) Option {
 	return func(o *ExecOptions) { o.WebSocketDialer = dialer }
 }
 func WithExecutionOptions(options ExecOptions) Option {
-	return func(o *ExecOptions) { api, token := o.APIURL, o.Token; *o = options; o.APIURL = api; o.Token = token }
+	return func(o *ExecOptions) {
+		api, token, source := o.APIURL, o.Token, o.TokenSource
+		*o = options
+		o.APIURL = api
+		o.Token = token
+		if o.TokenSource == nil {
+			o.TokenSource = source
+		}
+	}
+}
+
+// WithTokenSource sets the function that returns the current instance token. It wins over the token
+// given to the client. It runs for every request, connection and reconnect, so return a token you
+// already hold while it is valid. An error counts as a failed attempt.
+func WithTokenSource(source func(context.Context) (string, error)) Option {
+	return func(o *ExecOptions) { o.TokenSource = source }
 }
 
 // WithInstanceEnded sets ExecOptions.InstanceEnded, so a command cut short
@@ -56,7 +71,7 @@ func newDaemon(apiURL, token, platform string, opts []Option) *DaemonClient {
 	for _, f := range opts {
 		f(&o)
 	}
-	return &DaemonClient{options: o, http: direct.Client{URL: apiURL, Token: token, HTTPClient: o.HTTPClient}, platform: platform}
+	return &DaemonClient{options: o, http: direct.Client{URL: apiURL, Token: token, HTTPClient: o.HTTPClient}.Renewing(o.TokenSource), platform: platform}
 }
 func NewXcodeClient(apiURL, token string, opts ...Option) *XcodeClient {
 	return &XcodeClient{newDaemon(apiURL, token, "xcode", opts)}
@@ -116,7 +131,7 @@ func (c *DaemonClient) Sync(ctx context.Context, local string, opts *SyncOptions
 		// folder gives each worktree its own path, so none could reuse another's snapshot.
 		rootName, _ = syncfolder.ProjectFolderName(local)
 	}
-	return syncfolder.Sync(ctx, local, syncfolder.Options{APIURL: c.options.APIURL, Token: c.options.Token, HTTPClient: c.options.HTTPClient, UDID: key, BasisCacheDir: cache, Install: &install, Watch: watch, SyncSymlinks: true, LaunchMode: syncfolder.LaunchForegroundIfRunning, Ignore: ignore, AdditionalFiles: opts.AdditionalFiles, OnSyncComplete: opts.OnSyncComplete, Log: c.options.Log, RootName: rootName})
+	return syncfolder.Sync(ctx, local, syncfolder.Options{APIURL: c.options.APIURL, Token: c.options.Token, HTTPClient: c.http.HTTPClient, UDID: key, BasisCacheDir: cache, Install: &install, Watch: watch, SyncSymlinks: true, LaunchMode: syncfolder.LaunchForegroundIfRunning, Ignore: ignore, AdditionalFiles: opts.AdditionalFiles, OnSyncComplete: opts.OnSyncComplete, Log: c.options.Log, RootName: rootName})
 }
 func (c *DaemonClient) PullFile(ctx context.Context, remote, local string) error {
 	destination, err := filepath.Abs(local)

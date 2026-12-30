@@ -1,6 +1,7 @@
 package tunnel
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net"
@@ -9,17 +10,25 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/limrun-inc/go-sdk/internal/token"
 )
 
 type HTTPProxyOptions struct {
 	LocalPort     int
 	RemoteBaseURL string
 	Headers       http.Header
+	// TokenSource returns the current instance token for each request's Authorization header. A
+	// request fails with 502 when it returns an error.
+	TokenSource func(context.Context) (string, error)
 }
 type ForwardHTTPProxyOptions struct {
 	MatchPort     int
 	RemoteBaseURL string
 	Headers       http.Header
+	// TokenSource returns the current instance token for each request's Authorization header. A
+	// request fails with 502 when it returns an error.
+	TokenSource func(context.Context) (string, error)
 }
 type HTTPProxy struct {
 	Port      int
@@ -34,12 +43,12 @@ func (p *HTTPProxy) Close() error {
 	return err
 }
 func StartHTTPProxy(opts HTTPProxyOptions) (*HTTPProxy, error) {
-	return startHTTPProxy(opts.LocalPort, 0, opts.RemoteBaseURL, opts.Headers)
+	return startHTTPProxy(opts.LocalPort, 0, opts.RemoteBaseURL, opts.Headers, opts.TokenSource)
 }
 func StartForwardHTTPProxy(opts ForwardHTTPProxyOptions) (*HTTPProxy, error) {
-	return startHTTPProxy(0, opts.MatchPort, opts.RemoteBaseURL, opts.Headers)
+	return startHTTPProxy(0, opts.MatchPort, opts.RemoteBaseURL, opts.Headers, opts.TokenSource)
 }
-func startHTTPProxy(port, matchPort int, base string, headers http.Header) (*HTTPProxy, error) {
+func startHTTPProxy(port, matchPort int, base string, headers http.Header, source token.Source) (*HTTPProxy, error) {
 	if _, err := url.ParseRequestURI(base); err != nil {
 		return nil, err
 	}
@@ -95,6 +104,14 @@ func startHTTPProxy(port, matchPort int, base string, headers http.Header) (*HTT
 		}
 		for k, v := range headers {
 			request.Header[k] = append([]string(nil), v...)
+		}
+		if source != nil {
+			current, err := token.Current(r.Context(), "", source)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadGateway)
+				return
+			}
+			request.Header.Set("Authorization", "Bearer "+current)
 		}
 		response, err := transport.RoundTrip(request)
 		if err != nil {

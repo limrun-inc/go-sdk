@@ -251,7 +251,7 @@ func NewClient(apiURL, token string, opts ...build.Option) (*Client, error) {
 	}
 	c := &Client{
 		daemon: build.NewDaemonClient(apiURL, token, opts...),
-		http:   direct.Client{URL: apiURL, Token: token, HTTPClient: o.HTTPClient},
+		http:   direct.Client{URL: apiURL, Token: token, HTTPClient: o.HTTPClient}.Renewing(o.TokenSource),
 		dialer: o.WebSocketDialer,
 		log:    o.Log,
 	}
@@ -261,6 +261,7 @@ func NewClient(apiURL, token string, opts ...build.Option) (*Client, error) {
 	}
 	c.signal, err = control.New(context.Background(), endpoint, control.Options{
 		Dialer:               o.WebSocketDialer,
+		TokenSource:          o.TokenSource,
 		MaxReconnectAttempts: 6,
 	})
 	if err != nil {

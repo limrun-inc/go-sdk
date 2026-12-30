@@ -31,6 +31,9 @@ func (c *Client) StartTunnel(ctx context.Context, opts TunnelOptions) (*tunnel.D
 	if opts.WebSocketDialer == nil {
 		opts.WebSocketDialer = c.dialer
 	}
+	if opts.TokenSource == nil {
+		opts.TokenSource = c.http.TokenSource
+	}
 	return tunnel.StartDestinationTCP(ctx, remote, c.http.Token, opts)
 }
 

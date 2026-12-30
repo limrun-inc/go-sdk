@@ -17,6 +17,7 @@ import (
 	"github.com/limrun-inc/go-sdk/internal/proxy"
 
 	"github.com/limrun-inc/go-sdk/internal/direct"
+	"github.com/limrun-inc/go-sdk/internal/token"
 )
 
 type SeedSignatureBlock struct {
@@ -401,6 +402,7 @@ type AndroidSyncState struct {
 }
 
 func BootstrapAndroidBasisCache(ctx context.Context, apkPath, basisDir string, opts Options, progress func(int64, int64)) error {
+	opts.HTTPClient = token.HTTPClient(opts.HTTPClient, opts.TokenSource)
 	c := direct.Client{URL: opts.APIURL, Token: opts.Token, HTTPClient: opts.HTTPClient}
 	var state AndroidSyncState
 	log := func(msg string) {

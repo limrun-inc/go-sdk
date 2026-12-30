@@ -102,7 +102,9 @@ func (c *Client) OnSimulatorsChange(fn func([]Simulator)) func() {
 type SimulatorConnection struct {
 	APIURL               string
 	EndpointWebSocketURL string
-	// Token is the macOS instance's token, which needs full control.
+	// Token is the token of the macOS client's latest connection, which needs full control. It can
+	// expire while that connection stays open, so give a client that starts later your own
+	// ios.WithTokenSource.
 	Token string
 }
 
@@ -128,7 +130,7 @@ func (c *Client) SimulatorConnection(udid string) (SimulatorConnection, error) {
 		return SimulatorConnection{}, fmt.Errorf("unsupported apiUrl protocol for streaming: %s", u.Scheme)
 	}
 	u.Path += "/signaling"
-	return SimulatorConnection{APIURL: api, EndpointWebSocketURL: u.String(), Token: c.http.Token}, nil
+	return SimulatorConnection{APIURL: api, EndpointWebSocketURL: u.String(), Token: c.signal.Token()}, nil
 }
 
 // simulatorsChanged takes a simulatorsChanged message from signaling.

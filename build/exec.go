@@ -71,7 +71,10 @@ type XctestEvent struct {
 	Summary *XctestSummaryEvent
 }
 type ExecOptions struct {
-	APIURL, Token           string
+	APIURL, Token string
+	// TokenSource returns the current instance token and wins over Token. It runs for every request
+	// and reconnect. An error counts as a failed attempt.
+	TokenSource             func(context.Context) (string, error)
 	HTTPClient              *http.Client
 	WebSocketDialer         *websocket.Dialer
 	Command, Stdout, Stderr io.Writer
@@ -118,7 +121,7 @@ type Process struct {
 
 func Exec(ctx context.Context, request ExecRequest, opts ExecOptions) *Process {
 	ctx, cancel := context.WithCancel(ctx)
-	p := &Process{started: make(chan struct{}), done: make(chan struct{}), cancel: cancel, opts: opts, http: direct.Client{URL: opts.APIURL, Token: opts.Token, HTTPClient: opts.HTTPClient}}
+	p := &Process{started: make(chan struct{}), done: make(chan struct{}), cancel: cancel, opts: opts, http: direct.Client{URL: opts.APIURL, Token: opts.Token, HTTPClient: opts.HTTPClient}.Renewing(opts.TokenSource)}
 	p.detached.Store(opts.Detached)
 	go p.run(ctx, request)
 	return p
@@ -353,7 +356,7 @@ func ObserveExecLogs(ctx context.Context, execID string, opts ExecOptions, logs 
 	if strings.TrimSpace(execID) == "" {
 		return nil, errors.New("execId must not be empty")
 	}
-	h := direct.Client{URL: opts.APIURL, Token: opts.Token, HTTPClient: opts.HTTPClient}
+	h := direct.Client{URL: opts.APIURL, Token: opts.Token, HTTPClient: opts.HTTPClient}.Renewing(opts.TokenSource)
 	if logs.Follow && (execID == "active" || execID == "latest") {
 		var buffered []ExecLogEvent
 		snapshot, err := ObserveExecLogs(ctx, execID, opts, ExecLogOptions{OnEvent: func(e ExecLogEvent) { buffered = append(buffered, e) }})

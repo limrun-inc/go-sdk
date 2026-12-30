@@ -11,6 +11,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/limrun-inc/go-sdk/internal/proxy"
+	"github.com/limrun-inc/go-sdk/internal/token"
 )
 
 // OpenURLOptions configures OpenURL.
@@ -124,7 +125,11 @@ func (c *Client) dialDevTools(ctx context.Context) (*websocket.Conn, error) {
 	if dialer == nil {
 		dialer = proxy.WebSocketDialer(endpoint)
 	}
-	conn, res, err := dialer.DialContext(ctx, endpoint, http.Header{"Authorization": {"Bearer " + c.http.Token}})
+	current, err := token.Current(ctx, c.http.Token, c.http.TokenSource)
+	if err != nil {
+		return nil, err
+	}
+	conn, res, err := dialer.DialContext(ctx, endpoint, http.Header{"Authorization": {"Bearer " + current}})
 	if err != nil {
 		if res != nil {
 			return nil, fmt.Errorf("connecting to the browser's DevTools relay: %s", res.Status)

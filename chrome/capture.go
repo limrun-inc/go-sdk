@@ -102,6 +102,9 @@ func (c *Client) StreamNetworkCapture(ctx context.Context, opts tunnel.Inspectio
 	}
 	// The token rides in the query, as on a tunnel's inspection stream, so browsers can follow it too.
 	u.RawQuery = url.Values{"token": {c.http.Token}}.Encode()
+	if opts.TokenSource == nil {
+		opts.TokenSource = c.http.TokenSource
+	}
 	if opts.HTTPClient == nil {
 		opts.HTTPClient = c.http.HTTPClient
 	}

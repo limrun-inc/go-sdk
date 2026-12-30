@@ -13,6 +13,7 @@ import (
 	"github.com/limrun-inc/go-sdk/internal/applog"
 	"github.com/limrun-inc/go-sdk/internal/direct"
 	"github.com/limrun-inc/go-sdk/internal/proxy"
+	"github.com/limrun-inc/go-sdk/internal/token"
 
 	"github.com/gorilla/websocket"
 )
@@ -108,6 +109,10 @@ func (c *Client) StreamSyslog(ctx context.Context) (*LogStream, error) {
 
 func (c *Client) startLogStream(ctx context.Context, subscribe map[string]any, terminateType string) (*LogStream, error) {
 	wsURL, err := signalingURL(c.apiURL, c.token)
+	if err != nil {
+		return nil, err
+	}
+	wsURL, err = token.Endpoint(ctx, wsURL, c.tokenSource)
 	if err != nil {
 		return nil, err
 	}
