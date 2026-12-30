@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math/rand/v2"
 	"mime"
 	"net/http"
 	"os"
@@ -100,13 +101,20 @@ func Save(body io.Reader, header http.Header, target string) (*Result, error) {
 }
 
 // WriteFile streams body to target. An earlier file stays as it was when the transfer fails.
+// Mode 0 gives a new file's usual permissions.
 func WriteFile(body io.Reader, target string, mode os.FileMode) error {
 	dir := filepath.Dir(target)
 	// #nosec G301 -- creates the parent folder of the caller's chosen pull destination.
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	temp, err := os.CreateTemp(dir, ".lim-pull-*")
+	create := mode
+	if mode == 0 {
+		create = 0o644
+	}
+	// Unlike os.CreateTemp, this lets the umask narrow the permissions.
+	name := filepath.Join(dir, fmt.Sprintf(".lim-pull-%d-%d", os.Getpid(), rand.Uint64()))
+	temp, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, create) // #nosec G304 -- a new file beside the caller's chosen pull destination.
 	if err != nil {
 		return err
 	}
@@ -118,10 +126,48 @@ func WriteFile(body io.Reader, target string, mode os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	if err = os.Chmod(temp.Name(), mode); err != nil {
-		return err
+	if mode != 0 {
+		if err = os.Chmod(temp.Name(), mode); err != nil {
+			return err
+		}
 	}
 	return os.Rename(temp.Name(), target)
+}
+
+// ReplaceFile streams body to target like WriteFile, but follows a symlink and keeps the permissions
+// of the file it replaces.
+func ReplaceFile(body io.Reader, target string) error {
+	info, err := os.Stat(target)
+	if errors.Is(err, fs.ErrNotExist) {
+		link, err := os.Readlink(target)
+		if err != nil {
+			return WriteFile(body, target, 0)
+		}
+		// The symlink points at a file that does not exist yet.
+		if !filepath.IsAbs(link) {
+			link = filepath.Join(filepath.Dir(target), link)
+		}
+		return ReplaceFile(body, link)
+	}
+	if err != nil {
+		return err
+	}
+	if info.Mode().IsRegular() {
+		if target, err = filepath.EvalSymlinks(target); err != nil {
+			return err
+		}
+		return WriteFile(body, target, info.Mode().Perm())
+	}
+	// A device or a pipe, such as /dev/null, is written to; a rename would replace it.
+	f, err := os.OpenFile(target, os.O_WRONLY, 0) // #nosec G304 -- writes to the local path the caller asked to download into.
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(f, body)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	return err
 }
 
 // Unpack extracts a tar into dir, an existing folder. Entries are relative to

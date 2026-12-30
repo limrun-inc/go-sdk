@@ -355,14 +355,21 @@ func Sync(ctx context.Context, root string, opts Options) (*Result, error) {
 		}
 		return result, err
 	}
-	result, err := run()
-	if err != nil || !opts.Watch {
-		return result, err
+	if !opts.Watch {
+		return run()
 	}
-	stop, err := watch(ctx, root, opts, run)
+	// The watcher starts before the first sync, so a change made while that uploads is synced too.
+	synced := make(chan struct{})
+	stop, err := watch(ctx, root, opts, synced, run)
 	if err != nil {
 		return nil, err
 	}
+	result, err := run()
+	if err != nil {
+		_ = stop()
+		return result, err
+	}
+	close(synced)
 	result.StopWatching = stop
 	return result, nil
 }
@@ -531,7 +538,9 @@ func cachePut(root string, f entry) error {
 	}
 	return closeErr
 }
-func watch(ctx context.Context, root string, opts Options, run func() (*Result, error)) (func() error, error) {
+
+// watch runs a sync after every change below root. A change made before synced closes waits for it.
+func watch(ctx context.Context, root string, opts Options, synced <-chan struct{}, run func() (*Result, error)) (func() error, error) {
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
 		return nil, err
@@ -582,7 +591,7 @@ func watch(ctx context.Context, root string, opts Options, run func() (*Result, 
 		queued := false
 		completed := make(chan struct{}, 1)
 		startRun := func() {
-			if running {
+			if running || synced != nil {
 				queued = true
 				return
 			}
@@ -608,9 +617,12 @@ func watch(ctx context.Context, root string, opts Options, run func() (*Result, 
 				return
 			case <-stop:
 				return
-			case _, ok := <-w.Errors:
+			case err, ok := <-w.Errors:
 				if !ok {
 					return
+				}
+				if opts.Log != nil {
+					opts.Log("error", "syncFolder: watch error for "+absolute+": "+err.Error())
 				}
 			case e, ok := <-w.Events:
 				if !ok {
@@ -638,6 +650,12 @@ func watch(ctx context.Context, root string, opts Options, run func() (*Result, 
 			case <-timerCh:
 				timerCh = nil
 				startRun()
+			case <-synced:
+				synced = nil
+				if queued {
+					queued = false
+					startRun()
+				}
 			case <-completed:
 				running = false
 				if queued {

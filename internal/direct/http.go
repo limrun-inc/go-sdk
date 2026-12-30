@@ -13,6 +13,7 @@ import (
 
 	"github.com/limrun-inc/go-sdk/internal/apierror"
 	"github.com/limrun-inc/go-sdk/internal/proxy"
+	"github.com/limrun-inc/go-sdk/internal/pull"
 	"github.com/limrun-inc/go-sdk/internal/token"
 )
 
@@ -143,16 +144,7 @@ func (c Client) Download(ctx context.Context, url, path string) error {
 		return err
 	}
 	defer res.Body.Close()
-	f, err := os.Create(path) // #nosec G304 -- writes to the local path the caller asked to download into.
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(f, res.Body)
-	closeErr := f.Close()
-	if err != nil {
-		return err
-	}
-	return closeErr
+	return pull.ReplaceFile(res.Body, path)
 }
 func (c Client) Upload(ctx context.Context, url, path string) (string, error) {
 	f, err := os.Open(path) // #nosec G304 -- reads the local file the caller asked to upload.

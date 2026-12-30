@@ -3,11 +3,13 @@ package pull
 import (
 	"archive/tar"
 	"bytes"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -216,5 +218,69 @@ func TestUnpackKeepsLinksThatPointAnywhere(t *testing.T) {
 		if err != nil || got != want {
 			t.Errorf("%s -> %q, %v; want %q", name, got, err, want)
 		}
+	}
+}
+
+func TestReplaceFileKeepsTheEarlierFileWhenTheTransferFails(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "recording.mp4")
+	if err := os.WriteFile(target, []byte("previous"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	broken := io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(io.ErrUnexpectedEOF))
+	if err := ReplaceFile(broken, target); err == nil {
+		t.Fatal("ReplaceFile returned no error")
+	}
+	if got, _ := os.ReadFile(target); string(got) != "previous" {
+		t.Fatalf("file = %q", got)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Fatalf("left %d entries behind", len(entries))
+	}
+}
+
+func TestReplaceFileKeepsPermissionsAndSymlinks(t *testing.T) {
+	dir := t.TempDir()
+	target, link := filepath.Join(dir, "recording.mp4"), filepath.Join(dir, "latest.mp4")
+	if err := os.WriteFile(target, []byte("previous"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReplaceFile(strings.NewReader("new"), link); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(target); string(got) != "new" {
+		t.Fatalf("file = %q", got)
+	}
+	if info, _ := os.Lstat(link); info.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("the symlink was replaced")
+	}
+	if info, _ := os.Stat(target); info.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %v", info.Mode())
+	}
+}
+
+func TestReplaceFileWritesToADevice(t *testing.T) {
+	if err := ReplaceFile(strings.NewReader("new"), os.DevNull); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReplaceFileCreatesTheFileASymlinkPointsAt(t *testing.T) {
+	dir := t.TempDir()
+	link := filepath.Join(dir, "latest.mp4")
+	if err := os.Symlink("recording.mp4", link); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReplaceFile(strings.NewReader("new"), link); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "recording.mp4")); string(got) != "new" {
+		t.Fatalf("file = %q", got)
+	}
+	if info, _ := os.Lstat(link); info.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("the symlink was replaced")
 	}
 }
