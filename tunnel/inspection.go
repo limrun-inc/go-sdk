@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -17,6 +18,7 @@ import (
 	"github.com/limrun-inc/go-sdk/internal/proxy"
 
 	"github.com/limrun-inc/go-sdk/internal/stream"
+	"github.com/limrun-inc/go-sdk/internal/token"
 )
 
 // HAREntry preserves standard HAR fields and server-provided extensions.
@@ -35,6 +37,9 @@ type InspectionEvent struct {
 	Data                 map[string]any
 }
 type InspectionStreamOptions struct {
+	// TokenSource returns the current instance token and wins over the one in the endpoint. It runs
+	// for every connect and reconnect. An error counts as a failed attempt.
+	TokenSource                              func(context.Context) (string, error)
 	OnEvent                                  func(InspectionEvent)
 	OnError                                  func(error)
 	HTTPClient                               *http.Client
@@ -119,6 +124,13 @@ func StartInspectionStream(ctx context.Context, remote, tunnelID, token string, 
 	if err != nil {
 		return nil, err
 	}
+	return FollowInspectionEvents(ctx, endpoint, opts), nil
+}
+
+// FollowInspectionEvents follows an inspection event stream at endpoint, which
+// carries its credentials, such as a Chrome instance's network capture. A
+// reconnect resumes after the last event through Last-Event-ID.
+func FollowInspectionEvents(ctx context.Context, endpoint string, opts InspectionStreamOptions) *InspectionStream {
 	ctx, cancel := context.WithCancel(ctx)
 	s := &InspectionStream{cancel: cancel, done: make(chan struct{})}
 	client := opts.HTTPClient
@@ -134,7 +146,18 @@ func StartInspectionStream(ctx context.Context, remote, tunnelID, token string, 
 			safeEvent(opts.OnEvent, InspectionEvent{Type: "gap", Sequence: to, Gap: &InspectionGap{from, to, fmt.Sprintf("Inspection stream gap: missing sequences %d-%d", from, to)}}, opts.OnError)
 		}
 		for ctx.Err() == nil {
-			req, e := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
+			current, e := token.Endpoint(ctx, endpoint, opts.TokenSource)
+			if e != nil {
+				if ctx.Err() != nil {
+					return
+				}
+				safeError(opts.OnError, e)
+				if !wait(ctx, retry) {
+					return
+				}
+				continue
+			}
+			req, e := http.NewRequestWithContext(ctx, "GET", current, nil)
 			if e != nil {
 				safeError(opts.OnError, e)
 				return
@@ -144,6 +167,11 @@ func StartInspectionStream(ctx context.Context, remote, tunnelID, token string, 
 				req.Header.Set("Last-Event-ID", id)
 			}
 			res, e := client.Do(req)
+			var urlErr *url.Error
+			if errors.As(e, &urlErr) {
+				// A transport error names the URL, whose query can carry the stream's token.
+				urlErr.URL, _, _ = strings.Cut(urlErr.URL, "?")
+			}
 			if e == nil {
 				if res.StatusCode == 204 {
 					res.Body.Close()
@@ -191,7 +219,7 @@ func StartInspectionStream(ctx context.Context, remote, tunnelID, token string, 
 			}
 		}
 	}()
-	return s, nil
+	return s
 }
 func readNumber(r map[string]json.RawMessage, key string) (float64, error) {
 	var n float64
@@ -356,13 +384,11 @@ func validateComplete(r map[string]json.RawMessage) error {
 	if e != nil {
 		return e
 	}
-	for _, key := range []string{"tunnelId", "selectorId"} {
-		if _, e = readString(extension, key); e != nil {
+	// A Chrome instance's network capture names no tunnel or selector.
+	for _, key := range []string{"tunnelId", "selectorId", "error"} {
+		if _, e = readOptionalString(extension, key); e != nil {
 			return e
 		}
-	}
-	if _, e = readOptionalString(extension, "error"); e != nil {
-		return e
 	}
 	for _, key := range []string{"requestBodyTruncated", "responseBodyTruncated"} {
 		if _, e = readOptionalBool(extension, key, false); e != nil {

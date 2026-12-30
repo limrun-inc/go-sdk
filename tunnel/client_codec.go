@@ -42,8 +42,8 @@ func EncodeClientMessage(m ClientMessage) ([]byte, error) {
 		if m.Name != "" {
 			p["name"] = m.Name
 		}
-		if m.SkipsInactivityReset {
-			p["resetsInactivityTimeout"] = false
+		if m.ResetsInactivityTimeout != nil {
+			p["resetsInactivityTimeout"] = *m.ResetsInactivityTimeout
 		}
 	case "openOk":
 		p["connId"] = m.ConnID

@@ -41,6 +41,9 @@ func NewAndroidInstanceService(opts ...option.RequestOption) (r AndroidInstanceS
 
 // Create an Android instance
 func (r *AndroidInstanceService) New(ctx context.Context, params AndroidInstanceNewParams, opts ...option.RequestOption) (res *AndroidInstance, err error) {
+	if params.Spec.Proxy, err = residentialProxyRequest(params.Spec.ResidentialProxy, params.Spec.Proxy, params.Spec.Tunnel, params.Spec.ProxyCountry); err != nil {
+		return nil, err
+	}
 	opts = slices.Concat(r.Options, opts)
 	path := "v1/android_instances"
 	err = requestconfig.ExecuteNewRequest(ctx, http.MethodPost, path, params, &res, opts...)
@@ -122,8 +125,9 @@ type AndroidInstanceMetadata struct {
 	DisplayName    string            `json:"displayName"`
 	Labels         map[string]string `json:"labels"`
 	TerminatedAt   time.Time         `json:"terminatedAt" format:"date-time"`
-	// Billing cutoff for a deletion requested while the region is unavailable.
-	// Absent for normal regional deletions.
+	// When the deletion started, while the instance is terminating. For a deletion
+	// requested while the region was unavailable it is also the billing cutoff, and it
+	// stays after the instance is terminated.
 	TerminatingAt time.Time `json:"terminatingAt" format:"date-time"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
@@ -152,6 +156,16 @@ type AndroidInstanceSpec struct {
 	// serves this instance. Creation fails while no connector (`lim tunnel run`)
 	// holds it, and the instance becomes ready only after the tunnel attaches.
 	Tunnel string `json:"tunnel"`
+	// The proxy the instance named at create, as recorded then. The instance sends
+	// these domains through this proxy for its whole life.
+	Proxy AndroidInstanceSpecProxy `json:"proxy"`
+	// The instance sends its traffic through the residential proxy Limrun runs. It
+	// then reports no Proxy: that proxy is not one of the organization's.
+	ResidentialProxy bool `json:"residentialProxy"`
+	// The country the residential proxy exits in for this instance: the one its
+	// create named, or the one chosen for the site it runs on. Empty on any other
+	// instance, before the instance is placed, and where no choice is offered.
+	ProxyCountry string `json:"proxyCountry"`
 
 	// After how many minutes of inactivity should the instance be terminated. The
 	// timer starts once the instance becomes ready. Example values 1m, 10m, 3h.
@@ -165,8 +179,11 @@ type AndroidInstanceSpec struct {
 	HardTimeout string `json:"hardTimeout" format:"duration"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
-		Role   respjson.Field
-		Tunnel respjson.Field
+		Role             respjson.Field
+		Tunnel           respjson.Field
+		Proxy            respjson.Field
+		ResidentialProxy respjson.Field
+		ProxyCountry     respjson.Field
 
 		InactivityTimeout respjson.Field
 		Region            respjson.Field
@@ -182,11 +199,36 @@ func (r *AndroidInstanceSpec) UnmarshalJSON(data []byte) error {
 	return apijson.UnmarshalRoot(data, r)
 }
 
+type AndroidInstanceSpecProxy struct {
+	// The proxy's ID. A proxy made again under the same name is another proxy.
+	ID string `json:"id" api:"required"`
+	// The name the instance was created with.
+	Name string `json:"name" api:"required"`
+	// The proxy's domains when the instance was created. A proxy that takes all
+	// traffic has the single entry `*`.
+	Domains []string `json:"domains" api:"required"`
+	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
+	JSON struct {
+		ID          respjson.Field
+		Name        respjson.Field
+		Domains     respjson.Field
+		ExtraFields map[string]respjson.Field
+		raw         string
+	} `json:"-"`
+}
+
+// Returns the unmodified JSON received from the API
+func (r AndroidInstanceSpecProxy) RawJSON() string { return r.JSON.raw }
+func (r *AndroidInstanceSpecProxy) UnmarshalJSON(data []byte) error {
+	return apijson.UnmarshalRoot(data, r)
+}
+
 type AndroidInstanceStatus struct {
 	// A signed token that grants only streaming on this instance: it opens the
-	// screen-streaming WebSocket and nothing else, so a browser can hold it while
-	// `token` stays on your backend. Create, get and list return it to callers with
-	// full control of the instance; get and list only while the instance runs.
+	// screen-streaming WebSocket and `adapters.t3code.url`, nothing else, so a browser
+	// can hold it while `token` stays on your backend. Create, get and list return it
+	// to callers with full control of the instance; get and list only while the
+	// instance runs.
 	StreamToken string `json:"streamToken"`
 
 	Token string `json:"token"`
@@ -209,10 +251,13 @@ type AndroidInstanceStatus struct {
 	//   - "HardTimeout": the timeout given in spec.hardTimeout elapsed.
 	//   - "CapacityTimeout": no instance was free when it was created, and none freed
 	//     up before its wait for capacity ended.
+	//   - "ProxyFailed": the proxy failed to start. See ErrorMessage.
 	//   - "Unknown": terminated for a cause the platform did not attribute, including
 	//     instances that failed to get ready during creation. See errorMessage for
 	//     details when available.
-	TerminationReason string `json:"terminationReason"`
+	TerminationReason string                `json:"terminationReason"`
+	Sidecar           InstanceSidecarStatus `json:"sidecar"`
+	Adapters          InstanceAdapters      `json:"adapters"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
 		StreamToken respjson.Field
@@ -228,6 +273,8 @@ type AndroidInstanceStatus struct {
 		SignedStreamURL         respjson.Field
 		TargetHTTPPortURLPrefix respjson.Field
 		TerminationReason       respjson.Field
+		Sidecar                 respjson.Field
+		Adapters                respjson.Field
 		ExtraFields             map[string]respjson.Field
 		raw                     string
 	} `json:"-"`
@@ -317,12 +364,50 @@ func (r *AndroidInstanceNewParamsMetadata) UnmarshalJSON(data []byte) error {
 type AndroidInstanceNewParamsSpec struct {
 	// Inline instance role. Omit for the organization's compatibility default.
 	Role AndroidInstanceNewParamsSpecRole `json:"role,omitzero"`
-	// The Android device model. Default is phone.
+	// The Android device model. Default is phone. foldable is a book-style foldable
+	// whose inner screen folds to a smaller cover screen; it runs Android 14 to 17.
+	//
+	// Any of "phone", "tablet", "foldable".
 	Model param.Opt[string] `json:"model,omitzero"`
 	// Names a private tunnel, created in the console (Network) or the API, that
 	// serves this instance. Creation fails while no connector (`lim tunnel run`)
 	// holds it, and the instance becomes ready only after the tunnel attaches.
 	Tunnel param.Opt[string] `json:"tunnel,omitzero"`
+	// Names one of the organization's proxies, created in the console (Network) or
+	// with `client.Proxies.New`. The instance sends the proxy's domains through it
+	// for its whole life; domains added later apply to new instances only. A proxy that
+	// takes all traffic carries every TCP connection the device opens to a public
+	// IPv4 address. A connection the proxy should carry fails if it cannot, and never
+	// connects directly. An instance takes a tunnel or a proxy, not both.
+	Proxy param.Opt[string] `json:"proxy,omitzero"`
+	// ResidentialProxy sends the instance's traffic through a residential proxy that
+	// Limrun runs, so sites see a residential address instead of a datacenter one.
+	// Every TCP connection it opens to a public IPv4 address goes through it for the
+	// instance's whole life. DNS lookups still leave from Limrun, other UDP is
+	// refused and there is no IPv6. If the proxy cannot carry a connection it fails,
+	// and never falls back to a direct one. Limrun enables this per organization;
+	// elsewhere the create is refused. It cannot be combined with Proxy or Tunnel.
+	// New sends it as the proxy value an older API refuses.
+	ResidentialProxy bool `json:"-"`
+	// ProxyCountry is the country the residential proxy exits in, as an uppercase
+	// ISO 3166-1 alpha-2 code such as "DE". Only with ResidentialProxy. Leave it
+	// out for the country closest to the hardware the instance is placed on. A
+	// country that is not offered there is refused, never replaced by another; the
+	// instance reports the effective one in Spec.ProxyCountry.
+	ProxyCountry param.Opt[string] `json:"-"`
+	// HTTP headers the instance adds, next to `Limrun-Instance-Id`, to every
+	// inspected request it sends through a tunnel, so a service behind one shared
+	// tunnel can tell instances apart. The network capture shows them, so do not put
+	// secrets here: use TunnelHeadersFromSecret for those.
+	TunnelHeaders map[string]string `json:"tunnelHeaders,omitzero"`
+	// Headers every inspected tunnel request carries, read from the organization's
+	// secrets instead of given as values: header names mapped to secret TIDs or
+	// `name/<exact-name>`. The instance reads each secret with its own role's
+	// permissions when it starts and keeps the value in memory; Limrun APIs never
+	// receive it. Together with TunnelHeaders, at most 16.
+	TunnelHeadersFromSecret map[string]string `json:"tunnelHeadersFromSecret,omitzero"`
+	// Servers to run next to the instance.
+	Sidecar InstanceSidecar `json:"sidecar,omitzero"`
 
 	// After how many minutes should the instance be terminated. Example values 1m,
 	// 10m, 3h. Default is "0" which means no hard timeout.
@@ -637,4 +722,10 @@ func (r *AndroidInstanceService) ListEvents(ctx context.Context, id string, opts
 // ListPerformanceCaptures lists the instance's persisted performance captures.
 func (r *AndroidInstanceService) ListPerformanceCaptures(ctx context.Context, id string, opts ...option.RequestOption) ([]session.Artifact, error) {
 	return r.ListSessionArtifacts(ctx, id, session.Performance, opts...)
+}
+
+// ListBatteryCaptures lists the instance's persisted battery captures: JSONL files of
+// session.BatterySample, saved beside each performance capture on an image with a battery estimate.
+func (r *AndroidInstanceService) ListBatteryCaptures(ctx context.Context, id string, opts ...option.RequestOption) ([]session.Artifact, error) {
+	return r.ListSessionArtifacts(ctx, id, session.Battery, opts...)
 }

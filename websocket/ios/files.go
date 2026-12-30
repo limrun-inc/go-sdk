@@ -42,7 +42,9 @@ func (c *Client) fileURL(endpoint, key, value string, target *ContainerTargetOpt
 			q.Set("containerType", target.ContainerType)
 		}
 	}
-	u.RawQuery = q.Encode()
+	// The simulator's file server decodes %20 as a space but reads + literally. Encode writes a
+	// space as + and a real plus as %2B, so every + here stands for a space.
+	u.RawQuery = strings.ReplaceAll(q.Encode(), "+", "%20")
 	return u.String(), nil
 }
 func (c *Client) PushFile(ctx context.Context, path, destination string, target *ContainerTargetOptions) (string, error) {
@@ -50,7 +52,7 @@ func (c *Client) PushFile(ctx context.Context, path, destination string, target 
 	if err != nil {
 		return "", err
 	}
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- reads the local file the caller asked to push.
 	if err != nil {
 		return "", err
 	}

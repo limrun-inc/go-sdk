@@ -6,13 +6,16 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 
 	"github.com/limrun-inc/go-sdk/build"
+	"github.com/limrun-inc/go-sdk/chrome"
 	"github.com/limrun-inc/go-sdk/internal/requestconfig"
 	"github.com/limrun-inc/go-sdk/macos"
 	"github.com/limrun-inc/go-sdk/option"
 	"github.com/limrun-inc/go-sdk/websocket/android"
 	"github.com/limrun-inc/go-sdk/websocket/ios"
+	"github.com/limrun-inc/go-sdk/windows"
 )
 
 func instanceCredentials(apiURL, token string) error {
@@ -43,16 +46,51 @@ type XcodeClient struct {
 	ios IosInstanceService
 }
 
+// instanceEnded builds the build.ExecOptions.InstanceEnded answer for one
+// instance from its API record, so a build cut short says the instance ran out
+// of memory or timed out instead of only that its stream died. Only a record
+// that says the instance ended counts: the API also answers 404 for a running
+// instance the caller's key cannot see.
+func instanceEnded(id string, status func(context.Context) (state, reason, message string, err error)) build.Option {
+	return build.WithInstanceEnded(func(ctx context.Context) (string, error) {
+		state, reason, message, err := status(ctx)
+		if err != nil || (state != "terminating" && state != "terminated") {
+			return "", err
+		}
+		why := strings.Join(slices.DeleteFunc([]string{reason, message}, func(s string) bool { return s == "" }), ": ")
+		if why != "" {
+			why = " (" + why + ")"
+		}
+		return "instance " + id + " was terminated while the command was running" + why, nil
+	})
+}
+
 func (r *XcodeInstanceService) CreateClient(instance XcodeInstance, opts ...build.Option) (*XcodeClient, error) {
 	if err := instanceCredentials(instance.Status.APIURL, instance.Status.Token); err != nil {
 		return nil, err
 	}
+	id := instance.Metadata.ID
+	opts = append(slices.Clone(opts), instanceEnded(id, func(ctx context.Context) (string, string, string, error) {
+		got, err := r.Get(ctx, id)
+		if err != nil {
+			return "", "", "", err
+		}
+		return got.Status.State, got.Status.TerminationReason, got.Status.ErrorMessage, nil
+	}))
 	return r.CreateClientWithCredentials(instance.Status.APIURL, instance.Status.Token, opts...)
 }
 func (r *GradleInstanceService) CreateClient(instance GradleInstance, opts ...build.Option) (*build.GradleClient, error) {
 	if err := instanceCredentials(instance.Status.APIURL, instance.Status.Token); err != nil {
 		return nil, err
 	}
+	id := instance.Metadata.ID
+	opts = append(slices.Clone(opts), instanceEnded(id, func(ctx context.Context) (string, string, string, error) {
+		got, err := r.Get(ctx, id)
+		if err != nil {
+			return "", "", "", err
+		}
+		return got.Status.State, got.Status.TerminationReason, got.Status.ErrorMessage, nil
+	}))
 	return build.NewGradleClient(instance.Status.APIURL, instance.Status.Token, opts...), nil
 }
 
@@ -72,6 +110,40 @@ func (r *MacosInstanceService) CreateClientWithCredentials(apiURL, token string,
 		return nil, err
 	}
 	return macos.NewClient(apiURL, token, opts...)
+}
+
+// WindowsClient drives the screen, manages apps and runs commands inside a
+// running Windows instance.
+type WindowsClient = windows.Client
+
+// CreateClient connects to a running Windows instance.
+func (r *WindowsInstanceService) CreateClient(instance WindowsInstance, opts ...build.Option) (*WindowsClient, error) {
+	return r.CreateClientWithCredentials(instance.Status.APIURL, instance.Status.Token, opts...)
+}
+
+// CreateClientWithCredentials connects to a Windows instance using an API URL and instance token.
+func (r *WindowsInstanceService) CreateClientWithCredentials(apiURL, token string, opts ...build.Option) (*WindowsClient, error) {
+	if err := instanceCredentials(apiURL, token); err != nil {
+		return nil, err
+	}
+	return windows.NewClient(apiURL, token, opts...)
+}
+
+// ChromeClient drives the screen of a running Chrome instance, records it and
+// opens URLs in the browser's first tab.
+type ChromeClient = chrome.Client
+
+// CreateClient connects to a running Chrome instance.
+func (r *ChromeInstanceService) CreateClient(instance ChromeInstance, opts ...build.Option) (*ChromeClient, error) {
+	return r.CreateClientWithCredentials(instance.Status.APIURL, instance.Status.Token, opts...)
+}
+
+// CreateClientWithCredentials connects to a Chrome instance using an API URL and instance token.
+func (r *ChromeInstanceService) CreateClientWithCredentials(apiURL, token string, opts ...build.Option) (*ChromeClient, error) {
+	if err := instanceCredentials(apiURL, token); err != nil {
+		return nil, err
+	}
+	return chrome.NewClient(apiURL, token, opts...)
 }
 
 type AttachedSimulator struct {

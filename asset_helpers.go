@@ -71,7 +71,7 @@ func (r *AssetService) GetOrUpload(ctx context.Context, body AssetGetOrUploadPar
 	defer file.Close()
 	// Hash and upload in bounded chunks, so large bundles do not have to fit in
 	// memory. Progress observers see only the upload, not this checksum pass.
-	hash := md5.New()
+	hash := md5.New() // #nosec G401 -- MD5 is the asset store's change check, not a security control.
 	size, err := io.Copy(hash, file)
 	if err != nil {
 		return nil, fmt.Errorf("failed to calculate asset MD5: %w", err)

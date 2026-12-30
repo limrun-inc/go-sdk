@@ -120,8 +120,9 @@ type GradleInstanceMetadata struct {
 	DisplayName    string            `json:"displayName"`
 	Labels         map[string]string `json:"labels"`
 	TerminatedAt   time.Time         `json:"terminatedAt" format:"date-time"`
-	// Billing cutoff for a deletion requested while the region is unavailable.
-	// Absent for normal regional deletions.
+	// When the deletion started, while the instance is terminating. For a deletion
+	// requested while the region was unavailable it is also the billing cutoff, and it
+	// stays after the instance is terminated.
 	TerminatingAt time.Time `json:"terminatingAt" format:"date-time"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
@@ -152,6 +153,8 @@ type GradleInstanceSpec struct {
 	HardTimeout       string `json:"hardTimeout" format:"duration"`
 	// Disk snapshot configuration, absent for an instance created without one.
 	Snapshot GradleSnapshotConfigState `json:"snapshot"`
+	// The private tunnel the instance named at create.
+	Tunnel string `json:"tunnel"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
 		Role respjson.Field
@@ -160,6 +163,7 @@ type GradleInstanceSpec struct {
 		Region            respjson.Field
 		HardTimeout       respjson.Field
 		Snapshot          respjson.Field
+		Tunnel            respjson.Field
 		ExtraFields       map[string]respjson.Field
 		raw               string
 	} `json:"-"`
@@ -264,6 +268,12 @@ type GradleInstanceNewParamsSpec struct {
 	// After how many minutes should the instance be terminated. Example values 1m,
 	// 10m, 3h. Default is "0" which means no hard timeout.
 	HardTimeout param.Opt[string] `json:"hardTimeout,omitzero" format:"duration"`
+	// Names a private tunnel, created in the console (Network) or the API, that
+	// serves this instance. Creation fails while no connector (`lim tunnel run`)
+	// holds it, and the instance becomes ready only after the tunnel attaches.
+	// Builds and commands reach the tunnel's hosts through an HTTP proxy that
+	// their environment and Gradle's JVM proxy properties name.
+	Tunnel param.Opt[string] `json:"tunnel,omitzero"`
 	// After how many minutes of inactivity should the instance be terminated. The
 	// timer starts once the instance becomes ready. Example values 1m, 10m, 3h.
 	// Default is 5m; a non-positive value falls back to the default.

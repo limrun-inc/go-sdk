@@ -11,6 +11,7 @@ import (
 	"os"
 
 	"github.com/limrun-inc/go-sdk/internal/direct"
+	"github.com/limrun-inc/go-sdk/internal/pull"
 )
 
 // activeRecordingFilename is the server-side filename of the active recording.
@@ -75,16 +76,12 @@ func (c *Client) Cp(ctx context.Context, name, filePath string) (string, error) 
 		return "", err
 	}
 
-	u, err := c.apiBaseURL()
+	u, err := c.fileURL("files", "name", name, nil)
 	if err != nil {
 		return "", err
 	}
-	u = u.JoinPath("files")
-	q := u.Query()
-	q.Set("name", name)
-	u.RawQuery = q.Encode()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, u.String(), f)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, u, f)
 	if err != nil {
 		return "", err
 	}
@@ -311,13 +308,5 @@ func (c *Client) downloadFile(ctx context.Context, rawURL, localPath string) err
 		b, _ := io.ReadAll(resp.Body)
 		return direct.ResponseError("download", resp, string(b))
 	}
-	f, err := os.Create(localPath)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	if _, err := io.Copy(f, resp.Body); err != nil {
-		return err
-	}
-	return nil
+	return pull.ReplaceFile(resp.Body, localPath)
 }

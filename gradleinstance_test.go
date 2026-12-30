@@ -41,6 +41,7 @@ func TestGradleInstanceNewWithOptionalParams(t *testing.T) {
 			InactivityTimeout: limrun.String("inactivityTimeout"),
 			Jurisdiction:      "us",
 			Region:            limrun.String("region"),
+			Tunnel:            limrun.String("corp-network"),
 		},
 	})
 	if err != nil {

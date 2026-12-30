@@ -13,6 +13,8 @@ import (
 
 	"github.com/limrun-inc/go-sdk/internal/apierror"
 	"github.com/limrun-inc/go-sdk/internal/proxy"
+	"github.com/limrun-inc/go-sdk/internal/pull"
+	"github.com/limrun-inc/go-sdk/internal/token"
 )
 
 type HTTPError struct {
@@ -66,6 +68,16 @@ func ResponseError(operation string, res *http.Response, body string) *HTTPError
 type Client struct {
 	URL, Token string
 	HTTPClient *http.Client
+	// TokenSource is for connections that HTTPClient does not make, such as WebSockets. Renewing
+	// sets it, so that both use it.
+	TokenSource token.Source
+}
+
+// Renewing is c with the source's current token on every request and connection.
+func (c Client) Renewing(source token.Source) Client {
+	c.HTTPClient = token.HTTPClient(c.HTTPClient, source)
+	c.TokenSource = source
+	return c
 }
 
 func (c Client) Do(ctx context.Context, method, url string, body io.Reader, contentType string, length int64) (*http.Response, error) {
@@ -132,19 +144,10 @@ func (c Client) Download(ctx context.Context, url, path string) error {
 		return err
 	}
 	defer res.Body.Close()
-	f, err := os.Create(path)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(f, res.Body)
-	closeErr := f.Close()
-	if err != nil {
-		return err
-	}
-	return closeErr
+	return pull.ReplaceFile(res.Body, path)
 }
 func (c Client) Upload(ctx context.Context, url, path string) (string, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- reads the local file the caller asked to upload.
 	if err != nil {
 		return "", err
 	}
@@ -179,4 +182,25 @@ func (c Client) AddCACertificate(ctx context.Context, pem string) (*TrustedCACer
 	var result TrustedCACertificate
 	err = json.NewDecoder(res.Body).Decode(&result)
 	return &result, err
+}
+
+// WithReason replaces an HTTPError's body with the reason in it: limulator and
+// limacvm answer JSON with message, or reason for their framework's own errors.
+func WithReason(err error) error {
+	var he *HTTPError
+	if !errors.As(err, &he) {
+		return err
+	}
+	var body struct {
+		Message string `json:"message"`
+		Reason  string `json:"reason"`
+	}
+	if json.Unmarshal([]byte(he.Body), &body) == nil {
+		if body.Message != "" {
+			he.Body = body.Message
+		} else if body.Reason != "" {
+			he.Body = body.Reason
+		}
+	}
+	return err
 }

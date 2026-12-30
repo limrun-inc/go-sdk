@@ -19,6 +19,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/limrun-inc/go-sdk/internal/control"
+	"github.com/limrun-inc/go-sdk/internal/token"
 )
 
 type ConnectionState string
@@ -67,6 +68,9 @@ func (s *connectionState) subscribe(f func(ConnectionState)) func() {
 }
 
 type TCPOptions struct {
+	// TokenSource returns the current instance token and wins over the token given beside these
+	// options. It runs for every connect and reconnect. An error counts as a failed attempt.
+	TokenSource func(context.Context) (string, error)
 	// WebSocketDialer controls WebSocket connections. Nil uses the SDK default.
 	// A custom dialer controls its own proxy settings and must not be modified during use.
 	WebSocketDialer                   *websocket.Dialer
@@ -138,11 +142,15 @@ func decodeMessage(b []byte) (uint32, []byte, error) {
 	}
 	return id, b[4:], nil
 }
-func dialWebSocket(ctx context.Context, remote, token string, dialer *websocket.Dialer) (*websocket.Conn, error) {
+func dialWebSocket(ctx context.Context, remote, fixed string, source token.Source, dialer *websocket.Dialer) (*websocket.Conn, error) {
+	current, err := token.Current(ctx, fixed, source)
+	if err != nil {
+		return nil, err
+	}
 	if dialer == nil {
 		dialer = proxy.WebSocketDialer(remote)
 	}
-	ws, res, err := dialer.DialContext(ctx, remote, http.Header{"Authorization": []string{"Bearer " + token}})
+	ws, res, err := dialer.DialContext(ctx, remote, http.Header{"Authorization": []string{"Bearer " + current}})
 	if err != nil && res != nil {
 		var body string
 		if res.Body != nil {
@@ -155,12 +163,26 @@ func dialWebSocket(ctx context.Context, remote, token string, dialer *websocket.
 		}
 		if body != "" {
 			//lint:ignore ST1005 Match the TypeScript ws error text consumed by UpgradeStatus.
-			return nil, fmt.Errorf("Unexpected server response: %d: %s: %w", res.StatusCode, body, err)
+			return nil, &upgradeError{res.StatusCode, fmt.Errorf("Unexpected server response: %d: %s: %w", res.StatusCode, body, err)}
 		}
 		//lint:ignore ST1005 Match the TypeScript ws error text consumed by UpgradeStatus.
-		return nil, fmt.Errorf("Unexpected server response: %d: %w", res.StatusCode, err)
+		return nil, &upgradeError{res.StatusCode, fmt.Errorf("Unexpected server response: %d: %w", res.StatusCode, err)}
 	}
 	return ws, err
+}
+
+// upgradeError is the instance answering a connect with an HTTP status.
+type upgradeError struct {
+	status int
+	error
+}
+
+func (e *upgradeError) Unwrap() error { return e.error }
+
+// isRefusal reports whether the instance refused a connect, which a retry cannot fix.
+func isRefusal(err error) bool {
+	var upgrade *upgradeError
+	return errors.As(err, &upgrade) && upgrade.status >= 400 && upgrade.status < 500
 }
 func IsNonRetryableError(message string) bool {
 	return control.IsNonRetryableError(message)
@@ -240,6 +262,11 @@ func (p *tcpPeer) end() {
 	case p.wake <- struct{}{}:
 	default:
 	}
+}
+func (p *tcpPeer) isEnding() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.ending
 }
 func (p *tcpPeer) close() {
 	p.mu.Lock()
@@ -328,7 +355,7 @@ func startTCPListener(ctx context.Context, listener net.Listener, remote, token 
 		q.Set("mode", "multiplexed")
 		u.RawQuery = q.Encode()
 		t.remote = u.String()
-		ws, err := dialWebSocket(ctx, t.remote, token, opts.WebSocketDialer)
+		ws, err := dialWebSocket(ctx, t.remote, token, opts.TokenSource, opts.WebSocketDialer)
 		if err != nil {
 			t.Close()
 			return nil, err
@@ -432,18 +459,44 @@ func (t *TCP) accept() {
 		}
 	}
 }
+
+// closeWait is how long a client may keep its side open after it was sent everything.
+const closeWait = 5 * time.Second
+
 func (t *TCP) forwardPeer(id uint32, p *tcpPeer, ws *websocket.Conn) {
-	go func() { _ = p.flush(t.ctx); t.remove(id, p, ws, true) }()
+	readDone := make(chan struct{})
+	defer close(readDone)
+	go func() {
+		if errors.Is(p.flush(t.ctx), io.EOF) {
+			// Closing at once while the client still sends would reset the connection and lose
+			// what it has yet to read, so it gets a moment to close its side first.
+			if conn, ok := p.conn.(*net.TCPConn); ok {
+				_ = conn.CloseWrite()
+			}
+			select {
+			case <-readDone:
+			case <-time.After(closeWait):
+			case <-t.ctx.Done():
+			}
+		}
+		t.remove(id, p, ws, true)
+	}()
 	buf := make([]byte, 32*1024)
 	for {
 		n, err := p.conn.Read(buf)
-		if n > 0 {
+		// The remote side opens a new connection for data on one it already closed.
+		if n > 0 && !p.isEnding() {
 			if e := t.send(ws, websocket.BinaryMessage, encodeMessage(id, buf[:n])); e != nil {
 				ws.Close()
 				break
 			}
 		}
 		if err != nil {
+			// The client finished sending while it still receives the end of the response.
+			// The flush above removes the peer after that.
+			if errors.Is(err, io.EOF) && p.isEnding() {
+				return
+			}
 			break
 		}
 	}
@@ -470,7 +523,13 @@ func (t *TCP) multiplexed(ws *websocket.Conn) {
 				continue
 			}
 			if len(payload) == 0 {
-				t.remove(id, p, ws, false)
+				// The remote side closed the connection. A slow local reader may still have
+				// queued bytes to receive, so forwardPeer closes it after them.
+				p.end()
+			} else if p.isEnding() {
+				// This answers bytes that crossed the close on the way. Closing the peer for
+				// it would drop what the local reader still has to receive.
+				continue
 			} else if !p.push(payload, 0) {
 				t.remove(id, p, ws, true)
 			}
@@ -497,13 +556,13 @@ func (t *TCP) multiplexed(ws *websocket.Conn) {
 			attempt++
 			t.state.set(Connecting)
 			var err error
-			ws, err = dialWebSocket(t.ctx, t.remote, t.token, t.opts.WebSocketDialer)
+			ws, err = dialWebSocket(t.ctx, t.remote, t.token, t.opts.TokenSource, t.opts.WebSocketDialer)
 			if err == nil {
 				attempt = 0
 				t.setWS(ws)
 				break
 			}
-			if IsNonRetryableError(err.Error()) {
+			if isRefusal(err) {
 				t.Close()
 				return
 			}
@@ -565,7 +624,7 @@ func (t *TCP) singleton(id uint32, p *tcpPeer) {
 	attempt := 0
 	for ctx.Err() == nil {
 		t.state.set(Connecting)
-		ws, e := dialWebSocket(ctx, u.String(), t.token, t.opts.WebSocketDialer)
+		ws, e := dialWebSocket(ctx, u.String(), t.token, t.opts.TokenSource, t.opts.WebSocketDialer)
 		if e == nil {
 			attempt = 0
 			t.setWS(ws)
@@ -584,7 +643,7 @@ func (t *TCP) singleton(id uint32, p *tcpPeer) {
 			stop()
 			ws.Close()
 			t.setWS(nil)
-		} else if IsNonRetryableError(e.Error()) {
+		} else if isRefusal(e) {
 			t.Close()
 			return
 		}
@@ -604,6 +663,9 @@ func (t *TCP) singleton(id uint32, p *tcpPeer) {
 }
 
 type ReverseTCPOptions struct {
+	// TokenSource returns the current instance token and wins over the token given beside these
+	// options. It runs for every connect. An error counts as a failed attempt.
+	TokenSource func(context.Context) (string, error)
 	// WebSocketDialer controls WebSocket connections. Nil uses the SDK default.
 	// A custom dialer controls its own proxy settings and must not be modified during use.
 	WebSocketDialer                              *websocket.Dialer
@@ -650,7 +712,7 @@ func StartReverseTCP(ctx context.Context, remote, token string, opts ReverseTCPO
 		opts.ConnectTimeout = 10 * time.Second
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	ws, err := dialWebSocket(ctx, remote, token, opts.WebSocketDialer)
+	ws, err := dialWebSocket(ctx, remote, token, opts.TokenSource, opts.WebSocketDialer)
 	if err != nil {
 		cancel()
 		return nil, err

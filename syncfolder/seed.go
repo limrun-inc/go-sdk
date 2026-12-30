@@ -15,8 +15,10 @@ import (
 	"strings"
 
 	"github.com/limrun-inc/go-sdk/internal/proxy"
+	"github.com/limrun-inc/go-sdk/internal/pull"
 
 	"github.com/limrun-inc/go-sdk/internal/direct"
+	"github.com/limrun-inc/go-sdk/internal/token"
 )
 
 type SeedSignatureBlock struct {
@@ -291,6 +293,7 @@ func ReconstructSeedFromLocalFiles(ctx context.Context, opts ReconstructSeedOpti
 	if opts.OnProgress != nil {
 		opts.OnProgress(0, result.TotalDownloadBytes)
 	}
+	// #nosec G301 -- creates the parent folder of the caller's chosen output path.
 	if err = os.MkdirAll(filepath.Dir(opts.OutputPath), 0755); err != nil {
 		return result, err
 	}
@@ -400,6 +403,7 @@ type AndroidSyncState struct {
 }
 
 func BootstrapAndroidBasisCache(ctx context.Context, apkPath, basisDir string, opts Options, progress func(int64, int64)) error {
+	opts.HTTPClient = token.HTTPClient(opts.HTTPClient, opts.TokenSource)
 	c := direct.Client{URL: opts.APIURL, Token: opts.Token, HTTPClient: opts.HTTPClient}
 	var state AndroidSyncState
 	log := func(msg string) {
@@ -448,21 +452,12 @@ func BootstrapAndroidBasisCache(ctx context.Context, apkPath, basisDir string, o
 		return err
 	}
 	if known[hash] {
-		in, e := os.Open(apkPath)
+		in, e := os.Open(apkPath) // #nosec G304 -- reads the local APK the caller asked to sync.
 		if e != nil {
 			return e
 		}
 		defer in.Close()
-		out, e := os.Create(basis)
-		if e != nil {
-			return e
-		}
-		_, e = io.Copy(out, in)
-		closeErr := out.Close()
-		if e != nil {
-			return e
-		}
-		return closeErr
+		return pull.ReplaceFile(in, basis)
 	}
 	if len(seeds) == 0 {
 		err = os.Remove(basis)
@@ -486,33 +481,25 @@ func BootstrapAndroidBasisCache(ctx context.Context, apkPath, basisDir string, o
 		return err
 	}
 	defer res.Body.Close()
-	out, err := os.Create(basis)
-	if err != nil {
-		return err
-	}
-	defer out.Close()
 	total := res.ContentLength
 	if total < 0 {
 		total = 0
 	}
-	var count int64
-	buf := make([]byte, 64*1024)
-	for {
-		n, e := res.Body.Read(buf)
-		if n > 0 {
-			if _, err = out.Write(buf[:n]); err != nil {
-				return err
-			}
-			count += int64(n)
-			if progress != nil {
-				progress(count, total)
-			}
-		}
-		if e == io.EOF {
-			return out.Close()
-		}
-		if e != nil {
-			return e
-		}
+	return pull.ReplaceFile(&progressReader{Reader: res.Body, total: total, report: progress}, basis)
+}
+
+// progressReader reports how much of a download has been read.
+type progressReader struct {
+	io.Reader
+	count, total int64
+	report       func(downloaded, total int64)
+}
+
+func (r *progressReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if n > 0 && r.report != nil {
+		r.count += int64(n)
+		r.report(r.count, r.total)
 	}
+	return n, err
 }

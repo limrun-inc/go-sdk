@@ -67,6 +67,7 @@ func CreateXcrunShim(options ...XcrunShimOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// #nosec G306 -- the xcrun shim must be executable; it holds no credentials.
 	if err = os.WriteFile(filepath.Join(dir, "xcrun"), []byte(source), 0755); err != nil {
 		os.RemoveAll(dir)
 		return "", err

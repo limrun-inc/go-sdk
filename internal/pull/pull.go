@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math/rand/v2"
 	"mime"
 	"net/http"
 	"os"
@@ -42,6 +43,12 @@ type Result struct {
 // Target returns the local path a pull of remote into local writes to: local,
 // or remote's base name inside local when local is an existing folder.
 func Target(remote, local string) (string, error) {
+	return TargetNamed(path.Base(strings.TrimRight(remote, "/")), remote, local)
+}
+
+// TargetNamed is Target for a remote whose base name the caller read, as a
+// guest whose paths take other separators needs.
+func TargetNamed(name, remote, local string) (string, error) {
 	if local == "" {
 		return "", errors.New("the local path must not be empty")
 	}
@@ -53,8 +60,7 @@ func Target(remote, local string) (string, error) {
 	if err != nil || !info.IsDir() {
 		return target, nil
 	}
-	name := path.Base(strings.TrimRight(remote, "/"))
-	if name == "." || name == ".." || name == "/" || name == "~" || !filepath.IsLocal(name) {
+	if name == "" || name == "." || name == ".." || name == "/" || name == "~" || !filepath.IsLocal(name) {
 		return "", fmt.Errorf("%s is a folder and %q has no name to put inside it; pass the local path to write to", target, remote)
 	}
 	return filepath.Join(target, name), nil
@@ -79,6 +85,7 @@ func Save(body io.Reader, header http.Header, target string) (*Result, error) {
 	}
 	media, _, _ := mime.ParseMediaType(header.Get("Content-Type"))
 	if media == TarContentType {
+		// #nosec G301 -- creates the caller's chosen pull destination with normal folder permissions.
 		if err := os.MkdirAll(target, 0o755); err != nil {
 			return nil, err
 		}
@@ -87,18 +94,27 @@ func Save(body io.Reader, header http.Header, target string) (*Result, error) {
 		}
 		return &Result{Path: target, IsDirectory: true}, nil
 	}
-	if err := writeFile(body, target); err != nil {
+	if err := WriteFile(body, target, 0o644); err != nil {
 		return nil, err
 	}
 	return &Result{Path: target}, nil
 }
 
-func writeFile(body io.Reader, target string) error {
+// WriteFile streams body to target. An earlier file stays as it was when the transfer fails.
+// Mode 0 leaves the permissions to the umask, as os.Create does.
+func WriteFile(body io.Reader, target string, mode os.FileMode) error {
 	dir := filepath.Dir(target)
+	// #nosec G301 -- creates the parent folder of the caller's chosen pull destination.
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	temp, err := os.CreateTemp(dir, ".lim-pull-*")
+	create := mode
+	if mode == 0 {
+		create = 0o666
+	}
+	// Unlike os.CreateTemp, this lets the umask narrow the permissions.
+	name := filepath.Join(dir, fmt.Sprintf(".lim-pull-%d-%d", os.Getpid(), rand.Uint64()))
+	temp, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, create) // #nosec G304 -- a new file beside the caller's chosen pull destination.
 	if err != nil {
 		return err
 	}
@@ -110,10 +126,58 @@ func writeFile(body io.Reader, target string) error {
 	if err != nil {
 		return err
 	}
-	if err = os.Chmod(temp.Name(), 0o644); err != nil {
-		return err
+	if mode != 0 {
+		if err = os.Chmod(temp.Name(), mode); err != nil {
+			return err
+		}
 	}
 	return os.Rename(temp.Name(), target)
+}
+
+// ReplaceFile streams body to target like WriteFile, but follows a symlink and keeps the permissions
+// of the file it replaces. The rename needs write access to the folder as well as to the file.
+func ReplaceFile(body io.Reader, target string) error {
+	// Opening the file first refuses a read-only one, which a rename would replace.
+	f, err := os.OpenFile(target, os.O_WRONLY, 0) // #nosec G304 -- writes to the local path the caller asked to download into.
+	if errors.Is(err, fs.ErrNotExist) {
+		return createFile(body, target)
+	}
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		// A device or a pipe, such as /dev/null, is written to; a rename would replace it.
+		_, err = io.Copy(f, body)
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	if target, err = filepath.EvalSymlinks(target); err != nil {
+		return err
+	}
+	return WriteFile(body, target, info.Mode().Perm())
+}
+
+// createFile streams body to a target that does not exist, or that is a symlink to such a file.
+func createFile(body io.Reader, target string) error {
+	link, err := os.Readlink(target)
+	if err != nil {
+		return WriteFile(body, target, 0)
+	}
+	if !filepath.IsAbs(link) {
+		dir, err := filepath.EvalSymlinks(filepath.Dir(target))
+		if err != nil {
+			return err
+		}
+		link = filepath.Join(dir, link)
+	}
+	return ReplaceFile(body, link)
 }
 
 // Unpack extracts a tar into dir, an existing folder. Entries are relative to
@@ -227,6 +291,7 @@ func makeDirs(root, rel string) error {
 		info, err := os.Lstat(current)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
+			// #nosec G301 -- folders of a pulled tree get normal permissions under the caller's destination.
 			if err := os.Mkdir(current, 0o755); err != nil {
 				return err
 			}
@@ -262,7 +327,7 @@ func writeEntry(dst string, r io.Reader, mode fs.FileMode, mtime time.Time) erro
 		return err
 	}
 	// O_EXCL fails rather than follow a symlink that appeared at dst.
-	f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode|0o200)
+	f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode|0o200) // #nosec G304 -- entryName keeps dst inside dir and makeDirs refuses symlinked parents.
 	if err != nil {
 		return err
 	}

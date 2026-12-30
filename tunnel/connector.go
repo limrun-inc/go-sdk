@@ -201,12 +201,12 @@ func (c *Connector) send(message any) {
 	}
 }
 func jitter(delay time.Duration) time.Duration {
-	return time.Duration(float64(delay) * (.75 + rand.Float64()*.5))
+	return time.Duration(float64(delay) * (.75 + rand.Float64()*.5)) // #nosec G404 -- reconnect jitter, not a secret.
 }
 func (c *Connector) control(endpoint string) {
 	for c.ctx.Err() == nil {
 		handshakeCtx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
-		ws, err := dialWebSocket(handshakeCtx, endpoint, c.opts.Token, c.opts.WebSocketDialer)
+		ws, err := dialWebSocket(handshakeCtx, endpoint, c.opts.Token, nil, c.opts.WebSocketDialer)
 		cancel()
 		prompt := false
 		reason := ""
@@ -253,7 +253,8 @@ func (c *Connector) control(endpoint string) {
 					}
 				}
 			}()
-			for c.ctx.Err() == nil {
+			// Keep reading after cancellation: leaving the loop closes ws, and shutdown may still have to send bye on it.
+			for {
 				kind, data, e := ws.ReadMessage()
 				if e != nil {
 					err = e

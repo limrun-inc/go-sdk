@@ -161,3 +161,59 @@ func TestConnectorRejectsTerminalUpgrade(t *testing.T) {
 		t.Fatal(calls.Load())
 	}
 }
+func TestConnectorSaysByeAfterMessageDuringShutdown(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	upgrader := websocket.Upgrader{}
+	connected := make(chan *websocket.Conn, 1)
+	pong := make(chan struct{}, 1)
+	received := make(chan string, 2)
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(received)
+		ws, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer ws.Close()
+		ws.SetReadDeadline(time.Now().Add(7 * time.Second))
+		ws.SetPongHandler(func(string) error { pong <- struct{}{}; return nil })
+		connected <- ws
+		for {
+			var message struct{ Type string }
+			if ws.ReadJSON(&message) != nil {
+				return
+			}
+			received <- message.Type
+		}
+	}))
+	defer hub.Close()
+	connector, err := RunTunnel(ctx, ConnectorOptions{BaseURL: hub.URL, OrganizationID: "org", TunnelID: "tunnel", Token: "token"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connector.Close()
+	select {
+	case message := <-received:
+		if message != "hello" {
+			t.Fatalf("expected hello, got %q", message)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	ws := <-connected
+
+	// Hold bye back until the connector has read the notice. The pong shows it has,
+	// because the ping follows the notice. received closes instead if the connector hangs up.
+	connector.writeMu.Lock()
+	connector.shutdown(nil)
+	_ = ws.WriteJSON(map[string]any{"type": "notice", "code": "test", "message": "test"})
+	_ = ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(5*time.Second))
+	select {
+	case <-pong:
+	case <-received:
+	}
+	connector.writeMu.Unlock()
+	if message := <-received; message != "bye" {
+		t.Fatal("the control connection closed before bye")
+	}
+}

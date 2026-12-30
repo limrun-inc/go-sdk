@@ -107,10 +107,10 @@ type ClientMessage struct {
 	// Name is the private tunnel a connector serves; empty for a tunnel
 	// started for one instance. The pod only echoes it.
 	Name string
-	// SkipsInactivityReset is set when start carried
-	// resetsInactivityTimeout false: relayed data then does not count as
-	// instance activity.
-	SkipsInactivityReset bool
+	// ResetsInactivityTimeout is start's resetsInactivityTimeout, nil when the
+	// client left it out. Relayed data counts as instance activity only when
+	// it is true.
+	ResetsInactivityTimeout *bool
 
 	// start and openOk: per-flow receive window granted by the client.
 	Window int
@@ -194,14 +194,14 @@ func DecodeClientMessage(data []byte) (ClientMessage, error) {
 		if err != nil {
 			return ClientMessage{}, err
 		}
-		resetsInactivityTimeout, err := readOptionalBool(record, "resetsInactivityTimeout", true)
+		resetsInactivityTimeout, err := readNullableBool(record, "resetsInactivityTimeout")
 		if err != nil {
 			return ClientMessage{}, err
 		}
 		return ClientMessage{
 			Type: msgType, Version: int(version), SelectorValues: selectors,
 			Inspection: inspection, Window: window, Name: name,
-			SkipsInactivityReset: !resetsInactivityTimeout,
+			ResetsInactivityTimeout: resetsInactivityTimeout,
 		}, nil
 	case "openOk":
 		connID, err := readConnectionID(record)
@@ -528,6 +528,19 @@ func readOptionalBool(record map[string]json.RawMessage, key string, fallback bo
 		return fallback, nil
 	}
 	return readBool(record, key)
+}
+
+// readNullableBool returns nil when key is absent or null, so a caller can
+// tell a value the sender set from one it left out.
+func readNullableBool(record map[string]json.RawMessage, key string) (*bool, error) {
+	if raw, ok := record[key]; !ok || string(raw) == "null" {
+		return nil, nil
+	}
+	value, err := readBool(record, key)
+	if err != nil {
+		return nil, err
+	}
+	return &value, nil
 }
 
 func readOptionalNonNegativeInteger(record map[string]json.RawMessage, key string) (*int64, error) {

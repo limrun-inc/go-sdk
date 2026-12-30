@@ -23,6 +23,7 @@ import (
 	"github.com/limrun-inc/go-sdk/internal/proxy"
 
 	"github.com/limrun-inc/go-sdk/internal/control"
+	"github.com/limrun-inc/go-sdk/internal/token"
 )
 
 // Common errors returned by the client.
@@ -103,8 +104,11 @@ type InstalledApp struct {
 	Name        string `json:"name"`
 	InstallType string `json:"installType"`
 	// PID is the app's process ID at query time; nil when the app is not running.
-	PID         *int     `json:"pid,omitempty"`
-	Icon        string   `json:"icon,omitempty"`
+	PID  *int   `json:"pid,omitempty"`
+	Icon string `json:"icon,omitempty"`
+	// InstalledAt is when the current build was installed, in epoch milliseconds, from the
+	// simulator's own install record. Installing an update or restoring a snapshot resets it.
+	// nil for system apps and when the simulator recorded no install.
 	InstalledAt *float64 `json:"installedAt,omitempty"`
 }
 
@@ -169,10 +173,18 @@ func WithWebSocketDialer(dialer *websocket.Dialer) Option {
 	return func(c *Client) { c.websocketDialer = dialer }
 }
 
+// WithTokenSource sets the function that returns the current instance token. It wins over the token
+// given to the client. It runs for every request, connection and reconnect, so return a token you
+// already hold while it is valid. An error counts as a failed attempt.
+func WithTokenSource(source func(context.Context) (string, error)) Option {
+	return func(c *Client) { c.tokenSource = source }
+}
+
 // Client is a WebSocket client for interacting with a Limrun iOS instance.
 type Client struct {
 	apiURL          string
 	token           string
+	tokenSource     token.Source
 	logger          *slog.Logger
 	httpClient      *http.Client
 	websocketDialer *websocket.Dialer
@@ -398,9 +410,19 @@ type response struct {
 
 // NewClient creates a new WebSocket client and connects to the given API URL.
 func NewClient(apiURL, token string, opts ...Option) (*Client, error) {
+	c := newClient(apiURL, token, opts...)
+	if err := c.connect(); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// newClient is a Client with NewClient's defaults and opts, not yet connected. The calls that
+// need only HTTP use it as it is.
+func newClient(apiURL, fixed string, opts ...Option) *Client {
 	c := &Client{
 		apiURL:             apiURL,
-		token:              token,
+		token:              fixed,
 		logger:             slog.Default(),
 		httpClient:         proxy.Client(),
 		keepAliveSessionID: newSessionID(),
@@ -409,11 +431,8 @@ func NewClient(apiURL, token string, opts ...Option) (*Client, error) {
 	for _, opt := range opts {
 		opt(c)
 	}
-
-	if err := c.connect(); err != nil {
-		return nil, err
-	}
-	return c, nil
+	c.httpClient = token.HTTPClient(c.httpClient, c.tokenSource)
+	return c
 }
 
 // signalingURL converts an http(s) API URL into the ws(s) signaling endpoint
@@ -447,7 +466,7 @@ func (c *Client) connect() error {
 	if err != nil {
 		return err
 	}
-	c.transport, err = control.New(context.Background(), endpoint, control.Options{Dialer: c.websocketDialer, MaxReconnectAttempts: c.reconnectAttempts, ReconnectDelay: c.reconnectDelay, MaxReconnectDelay: c.maxReconnectDelay, OnMessage: c.handleMessage, OnDisconnect: c.failExecutions, OnPermanentDisconnect: func() { c.notifications.Range(func(k, v any) bool { c.notifications.Delete(k); return true }) }})
+	c.transport, err = control.New(context.Background(), endpoint, control.Options{TokenSource: c.tokenSource, Dialer: c.websocketDialer, MaxReconnectAttempts: c.reconnectAttempts, ReconnectDelay: c.reconnectDelay, MaxReconnectDelay: c.maxReconnectDelay, OnMessage: c.handleMessage, OnDisconnect: c.failExecutions, OnPermanentDisconnect: func() { c.notifications.Range(func(k, v any) bool { c.notifications.Delete(k); return true }) }})
 	return err
 }
 func (c *Client) Close() error {
@@ -561,7 +580,9 @@ type CommandError struct {
 	Message string
 	// Code is the reason, stable to branch on: no_focused_element, covered_by_keyboard,
 	// element_not_found, ambiguous_selector, ambiguous_focus, no_usable_frame, busy,
-	// invalid_request, unavailable, input_failed or internal. New codes may appear.
+	// invalid_request, unavailable, input_failed, internal, action_failed (an AX method's
+	// element cannot take the action) or timeout (AXWaitForElement ran out of time). New
+	// codes may appear.
 	Code string
 	// Written is set by TypeText, SetElementValue and PressKey: WrittenNone when nothing reached
 	// the app, so a retry cannot double the text, and WrittenUnknown when input had started.
@@ -811,6 +832,12 @@ func (c *Client) PressKey(ctx context.Context, key string, modifiers ...string) 
 func (c *Client) ToggleKeyboard(ctx context.Context) error {
 	_, err := c.sendRequest(ctx, &request{Type: "toggleKeyboard"})
 	return err
+}
+
+// SetVoiceOver turns VoiceOver, the iOS screen reader, on or off. While it is on, its cursor frames
+// the current element on the screen. Taps still activate elements.
+func (c *Client) SetVoiceOver(ctx context.Context, enabled bool) error {
+	return c.call(ctx, "setVoiceOver", map[string]any{"enabled": enabled}, nil, 60*time.Second)
 }
 
 // LaunchApp launches an installed app by bundle identifier.

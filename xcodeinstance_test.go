@@ -31,6 +31,7 @@ func TestXcodeInstanceNewWithOptionalParams(t *testing.T) {
 			Labels: map[string]string{
 				"foo": "string",
 			},
+			Name: limrun.String("u/u123/preview"),
 		},
 		Spec: limrun.XcodeInstanceNewParamsSpec{
 			Clues: []limrun.XcodeInstanceNewParamsSpecClue{{
@@ -41,6 +42,7 @@ func TestXcodeInstanceNewWithOptionalParams(t *testing.T) {
 			InactivityTimeout: limrun.String("inactivityTimeout"),
 			Jurisdiction:      "us",
 			Region:            limrun.String("region"),
+			Tunnel:            limrun.String("corp-network"),
 		},
 	})
 	if err != nil {

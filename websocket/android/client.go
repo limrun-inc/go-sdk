@@ -44,6 +44,64 @@ func WithWebSocketDialer(dialer *websocket.Dialer) Option {
 	return func(c *Client) { c.connectionOptions.Dialer = dialer }
 }
 
+// WithTokenSource sets the function that returns the current instance token. It wins over the token
+// given to the client. It runs for every request, connection and reconnect, so return a token you
+// already hold while it is valid. An error counts as a failed attempt.
+func WithTokenSource(source func(context.Context) (string, error)) Option {
+	return func(c *Client) { c.connectionOptions.TokenSource = source }
+}
+
+// appCallbacks calls one watch's callbacks in the order its events arrived, off the read loop.
+type appCallbacks struct {
+	on      AppMonitorCallbacks
+	mu      sync.Mutex
+	queue   []func(AppMonitorCallbacks)
+	running bool
+	stopped bool
+}
+
+// stop drops the events that wait for a callback to return, and every later one.
+func (w *appCallbacks) stop() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.stopped = true
+	w.queue = nil
+}
+
+func (w *appCallbacks) deliver(logger *slog.Logger, event func(AppMonitorCallbacks)) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.stopped {
+		return
+	}
+	w.queue = append(w.queue, event)
+	if w.running {
+		return
+	}
+	w.running = true
+	go func() {
+		for {
+			w.mu.Lock()
+			if len(w.queue) == 0 {
+				w.running = false
+				w.mu.Unlock()
+				return
+			}
+			next := w.queue[0]
+			w.queue = w.queue[1:]
+			w.mu.Unlock()
+			func() {
+				defer func() {
+					if p := recover(); p != nil {
+						logger.Error("app callback panicked", "panic", p)
+					}
+				}()
+				next(w.on)
+			}()
+		}
+	}()
+}
+
 type Client struct {
 	transport                  *control.Client
 	http                       direct.Client
@@ -58,6 +116,7 @@ func NewClient(apiURL, token string, opts ...Option) (*Client, error) {
 	for _, opt := range opts {
 		opt(c)
 	}
+	c.http = c.http.Renewing(c.connectionOptions.TokenSource)
 	endpoint, err := control.URL(apiURL, token, "ws")
 	if err != nil {
 		return nil, err
@@ -71,7 +130,7 @@ func NewClient(apiURL, token string, opts ...Option) (*Client, error) {
 	return c, nil
 }
 func (c *Client) Close() error {
-	c.callbacks.Range(func(k, v any) bool { c.callbacks.Delete(k); return true })
+	c.callbacks.Range(func(k, v any) bool { v.(*appCallbacks).stop(); c.callbacks.Delete(k); return true })
 	return c.transport.Close()
 }
 func (c *Client) Disconnect() error                   { return c.Close() }
@@ -128,25 +187,41 @@ func (c *Client) handleMessage(data json.RawMessage) bool {
 		Type   string `json:"type"`
 		ExecID string `json:"execId"`
 		AppExitInfo
-		Logs []string `json:"logs"`
+		Hang *AppHangInfo `json:"hang"`
+		Logs []string     `json:"logs"`
 	}
 	if json.Unmarshal(data, &msg) != nil {
 		return false
 	}
 	switch msg.Type {
-	case "appExit":
+	case "appExit", "monitorExit":
 		if msg.ExecID == "" || msg.PackageName == "" || msg.Reason == "" {
 			return true
 		}
-		if fn, ok := c.callbacks.LoadAndDelete(msg.ExecID); ok {
-			go func() {
-				defer func() {
-					if p := recover(); p != nil {
-						c.logger.Error("app callback panicked", "panic", p)
-					}
-				}()
-				fn.(LaunchAppExitCallback)(msg.Logs, msg.AppExitInfo)
-			}()
+		if watch, ok := c.callbacks.Load(msg.ExecID); ok {
+			// A one-shot watch reports appExit and a monitor monitorExit.
+			if msg.Type == "appExit" {
+				c.callbacks.Delete(msg.ExecID)
+			}
+			watch.(*appCallbacks).deliver(c.logger, func(on AppMonitorCallbacks) {
+				if on.OnExit != nil {
+					on.OnExit(msg.Logs, msg.AppExitInfo)
+				}
+			})
+		}
+		return true
+	case "appHang":
+		if msg.Hang == nil {
+			return true
+		}
+		if watch, ok := c.callbacks.Load(msg.ExecID); ok {
+			hang := *msg.Hang
+			hang.PackageName = msg.PackageName
+			watch.(*appCallbacks).deliver(c.logger, func(on AppMonitorCallbacks) {
+				if on.OnHang != nil {
+					on.OnHang(hang)
+				}
+			})
 		}
 		return true
 	}
@@ -211,6 +286,12 @@ func (c *Client) SetText(ctx context.Context, target *ElementTarget, text string
 	err := c.call(ctx, "setText", params, &r, 0)
 	return &r, err
 }
+
+// PressKey presses an Android key, optionally with modifiers. key is a
+// case-insensitive name such as "BACK", "ENTER", "BACKSPACE" or "LEFT", any
+// single US keyboard character such as "a", "4" or "@", or a full Android
+// constant such as "KEYCODE_TAB". A single digit types that digit: for Back,
+// pass "BACK", not "4".
 func (c *Client) PressKey(ctx context.Context, key string, modifiers ...string) (*PressKeyResult, error) {
 	params := map[string]any{"keyName": key}
 	if modifiers != nil {
@@ -259,10 +340,13 @@ func (c *Client) LaunchApp(ctx context.Context, packageName string, opts *Launch
 		if opts.Mode != "" {
 			params["mode"] = opts.Mode
 		}
-		if opts.OnExit != nil {
+		if opts.OnExit != nil || opts.OnHang != nil {
 			id = control.ID()
 			params["execId"] = id
-			c.callbacks.Store(id, opts.OnExit)
+			c.callbacks.Store(id, &appCallbacks{on: AppMonitorCallbacks{OnExit: opts.OnExit, OnHang: opts.OnHang}})
+		}
+		if opts.OnHang != nil {
+			params["hangs"] = true
 		}
 	}
 	r := LaunchAppResult{PackageName: packageName}
@@ -284,23 +368,40 @@ func (c *Client) ListApps(ctx context.Context) ([]InstalledApp, error) {
 }
 
 type AppWatch struct {
-	ExecID string
-	client *Client
+	ExecID    string
+	client    *Client
+	callbacks *appCallbacks
 }
 
+// Stop ends the watch and drops the events its callbacks have not received yet.
 func (w *AppWatch) Stop(ctx context.Context) error {
+	w.callbacks.stop()
 	w.client.callbacks.Delete(w.ExecID)
 	return w.client.call(ctx, "unwatchApp", map[string]any{"execId": w.ExecID}, nil, 0)
 }
+
+// WatchApp observes one exit. Use MonitorApp to keep observing across launches.
 func (c *Client) WatchApp(ctx context.Context, packageName string, onExit LaunchAppExitCallback) (*AppWatch, error) {
+	return c.watch(ctx, "watchApp", packageName, AppMonitorCallbacks{OnExit: onExit}, 0)
+}
+
+// MonitorApp reports every exit and main-thread hang of an app until its watch is stopped or the
+// connection drops, across relaunches. The app must be installed but does not need to be running
+// yet. Hangs are seen while the app is on screen. Instances that predate monitors fail the call
+// after 10 seconds.
+func (c *Client) MonitorApp(ctx context.Context, packageName string, callbacks AppMonitorCallbacks) (*AppWatch, error) {
+	return c.watch(ctx, "monitorApp", packageName, callbacks, 10*time.Second)
+}
+func (c *Client) watch(ctx context.Context, command, packageName string, callbacks AppMonitorCallbacks, timeout time.Duration) (*AppWatch, error) {
 	id := control.ID()
-	c.callbacks.Store(id, onExit)
-	err := c.call(ctx, "watchApp", map[string]any{"packageName": packageName, "execId": id}, nil, 0)
+	watch := &AppWatch{id, c, &appCallbacks{on: callbacks}}
+	c.callbacks.Store(id, watch.callbacks)
+	err := c.call(ctx, command, map[string]any{"packageName": packageName, "execId": id}, nil, timeout)
 	if err != nil {
 		c.callbacks.Delete(id)
 		return nil, err
 	}
-	return &AppWatch{id, c}, nil
+	return watch, nil
 }
 func (c *Client) PlayOnMicrophone(ctx context.Context, path string, once ...bool) (*PlayOnMicrophoneResult, error) {
 	if path == "" {

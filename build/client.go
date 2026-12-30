@@ -34,7 +34,28 @@ func WithWebSocketDialer(dialer *websocket.Dialer) Option {
 	return func(o *ExecOptions) { o.WebSocketDialer = dialer }
 }
 func WithExecutionOptions(options ExecOptions) Option {
-	return func(o *ExecOptions) { api, token := o.APIURL, o.Token; *o = options; o.APIURL = api; o.Token = token }
+	return func(o *ExecOptions) {
+		api, token, source := o.APIURL, o.Token, o.TokenSource
+		*o = options
+		o.APIURL = api
+		o.Token = token
+		if o.TokenSource == nil {
+			o.TokenSource = source
+		}
+	}
+}
+
+// WithTokenSource sets the function that returns the current instance token. It wins over the token
+// given to the client. It runs for every request, connection and reconnect, so return a token you
+// already hold while it is valid. An error counts as a failed attempt.
+func WithTokenSource(source func(context.Context) (string, error)) Option {
+	return func(o *ExecOptions) { o.TokenSource = source }
+}
+
+// WithInstanceEnded sets ExecOptions.InstanceEnded, so a command cut short
+// reports why its instance ended.
+func WithInstanceEnded(ended func(context.Context) (string, error)) Option {
+	return func(o *ExecOptions) { o.InstanceEnded = ended }
 }
 
 type DaemonClient struct {
@@ -50,7 +71,7 @@ func newDaemon(apiURL, token, platform string, opts []Option) *DaemonClient {
 	for _, f := range opts {
 		f(&o)
 	}
-	return &DaemonClient{options: o, http: direct.Client{URL: apiURL, Token: token, HTTPClient: o.HTTPClient}, platform: platform}
+	return &DaemonClient{options: o, http: direct.Client{URL: apiURL, Token: token, HTTPClient: o.HTTPClient}.Renewing(o.TokenSource), platform: platform}
 }
 func NewXcodeClient(apiURL, token string, opts ...Option) *XcodeClient {
 	return &XcodeClient{newDaemon(apiURL, token, "xcode", opts)}
@@ -93,17 +114,14 @@ func (c *DaemonClient) Sync(ctx context.Context, local string, opts *SyncOptions
 		watch = *opts.Watch
 	}
 	nested := true
-	additional := opts.Ignore
+	var builtinExcludes func(string) bool
 	if c.platform == "gradle" {
-		additional = func(p string) bool {
+		builtinExcludes = func(p string) bool {
 			trimmed := strings.TrimSuffix(p, "/")
-			if filepath.Base(trimmed) == "local.properties" || trimmed == ".gradle" || trimmed == ".kotlin" || trimmed == "build" {
-				return true
-			}
-			return opts.Ignore != nil && opts.Ignore(p)
+			return filepath.Base(trimmed) == "local.properties" || trimmed == ".gradle" || trimmed == ".kotlin" || trimmed == "build"
 		}
 	}
-	ignore, err := syncfolder.CreateIgnore(local, syncfolder.IgnoreOptions{BasisCacheDir: cache, XcodeDefaults: c.platform == "xcode", NestedGitignore: &nested, Additional: additional, Include: opts.Include, Log: c.options.Log})
+	ignore, err := syncfolder.CreateIgnore(local, syncfolder.IgnoreOptions{BasisCacheDir: cache, XcodeDefaults: c.platform == "xcode", NestedGitignore: &nested, Additional: opts.Ignore, BuiltinExcludes: builtinExcludes, Include: opts.Include, Log: c.options.Log})
 	if err != nil {
 		return nil, err
 	}
@@ -113,13 +131,14 @@ func (c *DaemonClient) Sync(ctx context.Context, local string, opts *SyncOptions
 		// folder gives each worktree its own path, so none could reuse another's snapshot.
 		rootName, _ = syncfolder.ProjectFolderName(local)
 	}
-	return syncfolder.Sync(ctx, local, syncfolder.Options{APIURL: c.options.APIURL, Token: c.options.Token, HTTPClient: c.options.HTTPClient, UDID: key, BasisCacheDir: cache, Install: &install, Watch: watch, SyncSymlinks: true, LaunchMode: syncfolder.LaunchForegroundIfRunning, Ignore: ignore, AdditionalFiles: opts.AdditionalFiles, OnSyncComplete: opts.OnSyncComplete, Log: c.options.Log, RootName: rootName})
+	return syncfolder.Sync(ctx, local, syncfolder.Options{APIURL: c.options.APIURL, Token: c.options.Token, HTTPClient: c.http.HTTPClient, UDID: key, BasisCacheDir: cache, Install: &install, Watch: watch, SyncSymlinks: true, LaunchMode: syncfolder.LaunchForegroundIfRunning, Ignore: ignore, AdditionalFiles: opts.AdditionalFiles, OnSyncComplete: opts.OnSyncComplete, Log: c.options.Log, RootName: rootName})
 }
 func (c *DaemonClient) PullFile(ctx context.Context, remote, local string) error {
 	destination, err := filepath.Abs(local)
 	if err != nil {
 		return err
 	}
+	// #nosec G301 -- creates the caller's chosen download folder with normal permissions.
 	if err = os.MkdirAll(filepath.Dir(destination), 0755); err != nil {
 		return err
 	}
@@ -160,6 +179,42 @@ func (c *DaemonClient) Run(ctx context.Context, commandLine string, opts *RunOpt
 	}
 	return Exec(ctx, RunExecRequest{Command: "run", CommandLine: commandLine, Cwd: &cwd, Env: opts.Env, TimeoutSeconds: opts.TimeoutSeconds}, c.options), nil
 }
+
+// EnvUpdate changes the variables every later command on an instance gets.
+// Unset and Clear apply before Set.
+type EnvUpdate struct {
+	// Set holds KEY=VALUE entries to add or replace.
+	Set []string `json:"set,omitempty"`
+	// Unset holds names to remove.
+	Unset []string `json:"unset,omitempty"`
+	// Clear removes every stored variable before Set applies.
+	Clear bool `json:"clear,omitempty"`
+}
+
+type envStatus struct {
+	Names []string `json:"names"`
+}
+
+// SetEnv changes the variables every later command gets and returns the stored
+// names. A command's own Env entry for the same name wins. The instance keeps
+// the values in memory until it ends.
+func (c *DaemonClient) SetEnv(ctx context.Context, update EnvUpdate) ([]string, error) {
+	var out envStatus
+	if err := c.http.JSON(ctx, http.MethodPost, "env", update, &out); err != nil {
+		return nil, err
+	}
+	return out.Names, nil
+}
+
+// GetEnv returns the stored names. Values never leave the instance.
+func (c *DaemonClient) GetEnv(ctx context.Context) ([]string, error) {
+	var out envStatus
+	if err := c.http.JSON(ctx, http.MethodGet, "env", nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Names, nil
+}
+
 func (c *DaemonClient) ObserveBuildLogs(ctx context.Context, id string, opts ExecLogOptions) (*ExecLogResult, error) {
 	return ObserveExecLogs(ctx, id, c.options, opts)
 }

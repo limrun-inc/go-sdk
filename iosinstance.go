@@ -41,6 +41,9 @@ func NewIosInstanceService(opts ...option.RequestOption) (r IosInstanceService) 
 
 // Create an iOS instance
 func (r *IosInstanceService) New(ctx context.Context, params IosInstanceNewParams, opts ...option.RequestOption) (res *IosInstance, err error) {
+	if params.Spec.Proxy, err = residentialProxyRequest(params.Spec.ResidentialProxy, params.Spec.Proxy, params.Spec.Tunnel, params.Spec.ProxyCountry); err != nil {
+		return nil, err
+	}
 	opts = slices.Concat(r.Options, opts)
 	path := "v1/ios_instances"
 	err = requestconfig.ExecuteNewRequest(ctx, http.MethodPost, path, params, &res, opts...)
@@ -122,8 +125,9 @@ type IosInstanceMetadata struct {
 	DisplayName    string            `json:"displayName"`
 	Labels         map[string]string `json:"labels"`
 	TerminatedAt   time.Time         `json:"terminatedAt" format:"date-time"`
-	// Billing cutoff for a deletion requested while the region is unavailable.
-	// Absent for normal regional deletions.
+	// When the deletion started, while the instance is terminating. For a deletion
+	// requested while the region was unavailable it is also the billing cutoff, and it
+	// stays after the instance is terminated.
 	TerminatingAt time.Time `json:"terminatingAt" format:"date-time"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
@@ -152,6 +156,16 @@ type IosInstanceSpec struct {
 	// serves this instance. Creation fails while no connector (`lim tunnel run`)
 	// holds it, and the instance becomes ready only after the tunnel attaches.
 	Tunnel string `json:"tunnel"`
+	// The proxy the instance named at create, as recorded then. The instance sends
+	// these domains through this proxy for its whole life.
+	Proxy IosInstanceSpecProxy `json:"proxy"`
+	// The simulator's system proxy points at the residential proxy Limrun runs. It
+	// then reports no Proxy: that proxy is not one of the organization's.
+	ResidentialProxy bool `json:"residentialProxy"`
+	// The country the residential proxy exits in for this instance: the one its
+	// create named, or the one chosen for the site it runs on. Empty on any other
+	// instance, before the instance is placed, and where no choice is offered.
+	ProxyCountry string `json:"proxyCountry"`
 
 	// After how many minutes of inactivity should the instance be terminated. The
 	// timer starts once the instance becomes ready. Example values 1m, 10m, 3h.
@@ -165,8 +179,11 @@ type IosInstanceSpec struct {
 	HardTimeout string `json:"hardTimeout" format:"duration"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
-		Role   respjson.Field
-		Tunnel respjson.Field
+		Role             respjson.Field
+		Tunnel           respjson.Field
+		Proxy            respjson.Field
+		ResidentialProxy respjson.Field
+		ProxyCountry     respjson.Field
 
 		InactivityTimeout respjson.Field
 		Region            respjson.Field
@@ -182,11 +199,36 @@ func (r *IosInstanceSpec) UnmarshalJSON(data []byte) error {
 	return apijson.UnmarshalRoot(data, r)
 }
 
+type IosInstanceSpecProxy struct {
+	// The proxy's ID. A proxy made again under the same name is another proxy.
+	ID string `json:"id" api:"required"`
+	// The name the instance was created with.
+	Name string `json:"name" api:"required"`
+	// The proxy's domains when the instance was created. A proxy that takes all
+	// traffic has the single entry `*`.
+	Domains []string `json:"domains" api:"required"`
+	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
+	JSON struct {
+		ID          respjson.Field
+		Name        respjson.Field
+		Domains     respjson.Field
+		ExtraFields map[string]respjson.Field
+		raw         string
+	} `json:"-"`
+}
+
+// Returns the unmodified JSON received from the API
+func (r IosInstanceSpecProxy) RawJSON() string { return r.JSON.raw }
+func (r *IosInstanceSpecProxy) UnmarshalJSON(data []byte) error {
+	return apijson.UnmarshalRoot(data, r)
+}
+
 type IosInstanceStatus struct {
 	// A signed token that grants only streaming on this instance: it opens the
-	// screen-streaming WebSocket and nothing else, so a browser can hold it while
-	// `token` stays on your backend. Create, get and list return it to callers with
-	// full control of the instance; get and list only while the instance runs.
+	// screen-streaming WebSocket and `adapters.t3code.url`, nothing else, so a browser
+	// can hold it while `token` stays on your backend. Create, get and list return it
+	// to callers with full control of the instance; get and list only while the
+	// instance runs.
 	StreamToken string `json:"streamToken"`
 
 	Token string `json:"token"`
@@ -199,6 +241,10 @@ type IosInstanceStatus struct {
 	Sandbox                 IosInstanceStatusSandbox `json:"sandbox"`
 	SignedStreamURL         string                   `json:"signedStreamUrl"`
 	TargetHTTPPortURLPrefix string                   `json:"targetHttpPortUrlPrefix"`
+	// How the restore of Spec.Snapshot went, and what the save will do or how it ended. New and
+	// Get return it. A terminated instance keeps the outcome of its save; empty then means no
+	// save ran or its outcome is unknown.
+	Snapshot IosInstanceSnapshot `json:"deviceState"`
 	// Machine-readable reason for instance termination. Present when state is
 	// "terminating" or "terminated". New values may be added over time, so treat any
 	// unrecognized value as "Unknown". Known values:
@@ -208,10 +254,13 @@ type IosInstanceStatus struct {
 	//   - "HardTimeout": the timeout given in spec.hardTimeout elapsed.
 	//   - "CapacityTimeout": no instance was free when it was created, and none freed
 	//     up before its wait for capacity ended.
+	//   - "ProxyFailed": the proxy failed to start. See ErrorMessage.
 	//   - "Unknown": terminated for a cause the platform did not attribute, including
 	//     instances that failed to get ready during creation. See errorMessage for
 	//     details when available.
-	TerminationReason string `json:"terminationReason"`
+	TerminationReason string                `json:"terminationReason"`
+	Sidecar           InstanceSidecarStatus `json:"sidecar"`
+	Adapters          InstanceAdapters      `json:"adapters"`
 	// JSON contains metadata for fields, check presence with [respjson.Field.Valid].
 	JSON struct {
 		StreamToken respjson.Field
@@ -225,7 +274,10 @@ type IosInstanceStatus struct {
 		Sandbox                 respjson.Field
 		SignedStreamURL         respjson.Field
 		TargetHTTPPortURLPrefix respjson.Field
+		Snapshot                respjson.Field
 		TerminationReason       respjson.Field
+		Sidecar                 respjson.Field
+		Adapters                respjson.Field
 		ExtraFields             map[string]respjson.Field
 		raw                     string
 	} `json:"-"`
@@ -312,12 +364,55 @@ func (r *IosInstanceNewParamsMetadata) UnmarshalJSON(data []byte) error {
 }
 
 type IosInstanceNewParamsSpec struct {
+	// Simulator snapshot to restore at creation and save at termination. Omitted means the
+	// simulator starts clean and saves nothing.
+	Snapshot *IosSnapshotConfig `json:"deviceState,omitzero"`
 	// Inline instance role. Omit for the organization's compatibility default.
 	Role IosInstanceNewParamsSpecRole `json:"role,omitzero"`
 	// Names a private tunnel, created in the console (Network) or the API, that
 	// serves this instance. Creation fails while no connector (`lim tunnel run`)
 	// holds it, and the instance becomes ready only after the tunnel attaches.
 	Tunnel param.Opt[string] `json:"tunnel,omitzero"`
+	// Names one of the organization's proxies, created in the console (Network) or
+	// with `client.Proxies.New`. The simulator's system HTTP and HTTPS proxy points
+	// at it before the instance turns ready, so Safari and apps that follow the
+	// system proxy send the proxy's domains through it for the instance's whole life.
+	// A request for one of them fails if the proxy cannot carry it, and never
+	// connects directly. Everything else leaves as usual, traffic that ignores the
+	// system proxy included. Domains added later apply to new instances only. A proxy
+	// that takes all traffic carries every request that follows the system proxy. Not
+	// on watch simulators. An instance takes a tunnel or a proxy, not both.
+	Proxy param.Opt[string] `json:"proxy,omitzero"`
+	// ResidentialProxy points the simulator's system HTTP and HTTPS proxy at a
+	// residential proxy that Limrun runs, before the instance turns ready and for
+	// its whole life, so sites see a residential address instead of a datacenter
+	// one. Safari and every app that follows the system proxy leave through it; a
+	// request fails if the proxy cannot carry it, and never falls back to a direct
+	// connection. Traffic that ignores the system proxy, such as raw sockets, UDP
+	// and an app that sets its own proxy configuration, leaves as usual. Limrun
+	// enables this per organization; elsewhere the create is refused. It cannot be
+	// combined with Proxy or Tunnel. New sends it as the proxy value an older API
+	// refuses.
+	ResidentialProxy bool `json:"-"`
+	// ProxyCountry is the country the residential proxy exits in, as an uppercase
+	// ISO 3166-1 alpha-2 code such as "DE". Only with ResidentialProxy. Leave it
+	// out for the country closest to the hardware the instance is placed on. A
+	// country that is not offered there is refused, never replaced by another; the
+	// instance reports the effective one in Spec.ProxyCountry.
+	ProxyCountry param.Opt[string] `json:"-"`
+	// HTTP headers the instance adds, next to `Limrun-Instance-Id`, to every
+	// inspected request it sends through a tunnel, so a service behind one shared
+	// tunnel can tell instances apart. The network capture shows them, so do not put
+	// secrets here: use TunnelHeadersFromSecret for those.
+	TunnelHeaders map[string]string `json:"tunnelHeaders,omitzero"`
+	// Headers every inspected tunnel request carries, read from the organization's
+	// secrets instead of given as values: header names mapped to secret TIDs or
+	// `name/<exact-name>`. The instance reads each secret with its own role's
+	// permissions when it starts and keeps the value in memory; Limrun APIs never
+	// receive it. Together with TunnelHeaders, at most 16.
+	TunnelHeadersFromSecret map[string]string `json:"tunnelHeadersFromSecret,omitzero"`
+	// Servers to run next to the instance.
+	Sidecar InstanceSidecar `json:"sidecar,omitzero"`
 
 	// Keeps this app in the foreground after it is first observed there. This does not
 	// launch the app when the simulator starts. Once armed, closing or backgrounding
