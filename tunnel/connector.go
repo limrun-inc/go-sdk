@@ -253,7 +253,8 @@ func (c *Connector) control(endpoint string) {
 					}
 				}
 			}()
-			for c.ctx.Err() == nil {
+			// Cancellation does not end this loop: shutdown closes ws once it has sent bye.
+			for {
 				kind, data, e := ws.ReadMessage()
 				if e != nil {
 					err = e

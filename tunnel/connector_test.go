@@ -161,3 +161,53 @@ func TestConnectorRejectsTerminalUpgrade(t *testing.T) {
 		t.Fatal(calls.Load())
 	}
 }
+func TestConnectorSaysByeAfterMessageDuringShutdown(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	upgrader := websocket.Upgrader{}
+	connected := make(chan *websocket.Conn, 1)
+	pong := make(chan struct{}, 1)
+	received := make(chan string, 2)
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(received)
+		ws, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer ws.Close()
+		ws.SetPongHandler(func(string) error { pong <- struct{}{}; return nil })
+		connected <- ws
+		for {
+			var message struct{ Type string }
+			if ws.ReadJSON(&message) != nil {
+				return
+			}
+			received <- message.Type
+		}
+	}))
+	defer hub.Close()
+	connector, err := RunTunnel(ctx, ConnectorOptions{BaseURL: hub.URL, OrganizationID: "org", TunnelID: "tunnel", Token: "token"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connector.Close()
+	if message := <-received; message != "hello" {
+		t.Fatalf("expected hello, got %q", message)
+	}
+	ws := <-connected
+
+	// Holding the write lock keeps bye back until the connector has read the notice.
+	// Its pong answers a ping sent after the notice, so it proves that.
+	connector.writeMu.Lock()
+	connector.shutdown(nil)
+	_ = ws.WriteJSON(map[string]any{"type": "notice", "code": "test", "message": "test"})
+	_ = ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(time.Second))
+	select {
+	case <-pong:
+	case <-received:
+	}
+	connector.writeMu.Unlock()
+	if message := <-received; message != "bye" {
+		t.Fatal("the control connection closed before bye")
+	}
+}
