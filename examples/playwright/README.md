@@ -11,4 +11,4 @@ go run ./examples/playwright
 
 Node.js runs Playwright’s Android API. Provisioning and deletion use the Go SDK. The scenario matches the TypeScript example, including its GitHub page selectors; site changes can require updating both examples.
 
-[TypeScript counterpart](https://github.com/limrun-inc/typescript-sdk/tree/319078ef75a7f8a4e1abf36b73570ff11064453d/examples/playwright) · [All examples](../README.md)
+[TypeScript counterpart](https://github.com/limrun-inc/lim/tree/main/examples/playwright) · [All examples](../README.md)

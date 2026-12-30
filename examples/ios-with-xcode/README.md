@@ -19,4 +19,4 @@ npm --prefix examples/ios-with-xcode run mcp
 
 Configure the MCP client with `http://localhost:3001`. The Go HTTP build endpoint stays on port 3000. Only the optional MCP adapter needs Node.js.
 
-[TypeScript counterpart](https://github.com/limrun-inc/typescript-sdk/tree/319078ef75a7f8a4e1abf36b73570ff11064453d/examples/ios-with-xcode) · [All examples](../README.md)
+[TypeScript counterpart](https://github.com/limrun-inc/lim/tree/main/examples/ios-with-xcode) · [All examples](../README.md)

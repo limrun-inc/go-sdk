@@ -1,7 +1,7 @@
 # Go SDK examples
 
 These examples mirror all 18 example directories in the
-[TypeScript SDK](https://github.com/limrun-inc/typescript-sdk/tree/319078ef75a7f8a4e1abf36b73570ff11064453d/examples)
+[TypeScript SDK](https://github.com/limrun-inc/lim/tree/main/examples)
 used for the v0.69.1 parity port. The existing Go ADB and iOS monitoring examples
 are included too. Read each `main.go` (or `backend/main.go`) for the public Go
 interfaces. Every example is self-contained: the few setup helpers it needs live

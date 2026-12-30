@@ -10,4 +10,4 @@ go run ./examples/websocket-android
 
 Selectors use pointers for optional values, such as `Text` and `Clickable`. `ElementTarget` accepts either a selector or coordinates. The sample reports missing optional UI elements and continues, matching the TypeScript scenario.
 
-[TypeScript counterpart](https://github.com/limrun-inc/typescript-sdk/tree/319078ef75a7f8a4e1abf36b73570ff11064453d/examples/websocket-android) · [All examples](../README.md)
+[TypeScript counterpart](https://github.com/limrun-inc/lim/tree/main/examples/websocket-android) · [All examples](../README.md)

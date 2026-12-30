@@ -19,4 +19,4 @@ appium
 
 The runner connects to Appium at `127.0.0.1:4723`. All Limrun SDK calls are in [main.go](main.go); credentials reach the JavaScript runner through stdin. Appium requires the WDA HTTPS port to be explicit.
 
-[TypeScript counterpart](https://github.com/limrun-inc/typescript-sdk/tree/319078ef75a7f8a4e1abf36b73570ff11064453d/examples/appium-ios) · [All examples](../README.md)
+[TypeScript counterpart](https://github.com/limrun-inc/lim/tree/main/examples/appium-ios) · [All examples](../README.md)
