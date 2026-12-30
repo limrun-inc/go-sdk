@@ -175,6 +175,7 @@ func TestConnectorSaysByeAfterMessageDuringShutdown(t *testing.T) {
 			return
 		}
 		defer ws.Close()
+		ws.SetReadDeadline(time.Now().Add(7 * time.Second))
 		ws.SetPongHandler(func(string) error { pong <- struct{}{}; return nil })
 		connected <- ws
 		for {
@@ -191,17 +192,22 @@ func TestConnectorSaysByeAfterMessageDuringShutdown(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer connector.Close()
-	if message := <-received; message != "hello" {
-		t.Fatalf("expected hello, got %q", message)
+	select {
+	case message := <-received:
+		if message != "hello" {
+			t.Fatalf("expected hello, got %q", message)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
 	}
 	ws := <-connected
 
-	// Holding the write lock keeps bye back until the connector has read the notice.
-	// Its pong answers a ping sent after the notice, so it proves that.
+	// Hold bye back until the connector has read the notice. The pong shows it has,
+	// because the ping follows the notice. received closes instead if the connector hangs up.
 	connector.writeMu.Lock()
 	connector.shutdown(nil)
 	_ = ws.WriteJSON(map[string]any{"type": "notice", "code": "test", "message": "test"})
-	_ = ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(time.Second))
+	_ = ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(5*time.Second))
 	select {
 	case <-pong:
 	case <-received:

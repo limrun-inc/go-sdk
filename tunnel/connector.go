@@ -253,7 +253,7 @@ func (c *Connector) control(endpoint string) {
 					}
 				}
 			}()
-			// Cancellation does not end this loop: shutdown closes ws once it has sent bye.
+			// Keep reading after cancellation: leaving the loop closes ws, and shutdown may still have to send bye on it.
 			for {
 				kind, data, e := ws.ReadMessage()
 				if e != nil {
