@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.38.0](https://github.com/limrun-inc/go-sdk/compare/v0.37.1...v0.38.0) (2026-12-30)
+
+
+### Features
+
+* let instance clients and tunnels renew their token ([#176](https://github.com/limrun-inc/go-sdk/issues/176)) ([e3b2dc5](https://github.com/limrun-inc/go-sdk/commit/e3b2dc5120ce077fe576c44e0b559d9ff0f1439f))
+
 ## [0.37.1](https://github.com/limrun-inc/go-sdk/compare/v0.37.0...v0.37.1) (2026-12-29)
 
 
