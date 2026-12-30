@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.38.1](https://github.com/limrun-inc/go-sdk/compare/v0.38.0...v0.38.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **tunnel:** send bye before closing the control connection ([#179](https://github.com/limrun-inc/go-sdk/issues/179)) ([29a47f9](https://github.com/limrun-inc/go-sdk/commit/29a47f92c3632a798a47d052db245fcc5fad29c2))
+
 ## [0.38.0](https://github.com/limrun-inc/go-sdk/compare/v0.37.1...v0.38.0) (2026-12-30)
 
 
