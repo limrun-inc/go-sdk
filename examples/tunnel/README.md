@@ -18,4 +18,4 @@ matching traffic the tunnel remains idle and prints no requests.
 
 The older ADB-forwarding example is now [adb-tunnel](../adb-tunnel).
 
-[TypeScript counterpart](https://github.com/limrun-inc/typescript-sdk/tree/319078ef75a7f8a4e1abf36b73570ff11064453d/examples/tunnel) · [All examples](../README.md)
+[TypeScript counterpart](https://github.com/limrun-inc/lim/tree/main/examples/tunnel) · [All examples](../README.md)

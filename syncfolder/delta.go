@@ -15,7 +15,7 @@ import (
 
 // xdelta3Wasm is the streaming xdelta3 encoder the TypeScript SDK ships as
 // @limrun/xdelta3-wasm 0.2.0 (upstream xdelta3 plus packages/xdelta3-wasm/native/xd3w.c
-// in limrun-inc/typescript-sdk), decoded from the package's dist/wasm-embedded.js.
+// in limrun-inc/lim), decoded from the package's dist/wasm-embedded.js.
 // Running the same module keeps patches byte-identical across the two SDKs without
 // cgo or an xdelta3 binary on the user's machine. sha256:
 // bfb81d752492173d2b09ed587e7112f359e2ffe9219d268bf4096ee25e7f2e63.

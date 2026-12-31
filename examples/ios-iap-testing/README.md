@@ -10,4 +10,4 @@ go run ./examples/ios-iap-testing -bundle-id com.example.app -storekit /absolute
 
 Omit `-storekit` to call `DiscoverStoreKitConfig`. Open the printed simulator link and the app’s paywall so the server can capture product information. `-timeout 120` sets the discovery timeout in seconds. Put flags before the project path.
 
-[TypeScript counterpart](https://github.com/limrun-inc/typescript-sdk/tree/319078ef75a7f8a4e1abf36b73570ff11064453d/examples/ios-iap-testing) · [All examples](../README.md)
+[TypeScript counterpart](https://github.com/limrun-inc/lim/tree/main/examples/ios-iap-testing) · [All examples](../README.md)

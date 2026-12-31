@@ -17,4 +17,4 @@ yarn --cwd examples/fullstack/frontend dev
 
 Open `http://localhost:5173`, choose a platform, and click **Create Instance**. **Stop Instance** deletes it. Closing the backend disconnects monitoring but leaves instances running. `LIM_API_KEY` stays in Go; the browser receives an instance-scoped connection token. See [backend/main.go](backend/main.go) for `New`, `CreateClient`, `LaunchApp` callbacks, and `Delete`. The backend listens on loopback port 3000.
 
-[TypeScript counterpart](https://github.com/limrun-inc/typescript-sdk/tree/319078ef75a7f8a4e1abf36b73570ff11064453d/examples/fullstack) · [All examples](../README.md)
+[TypeScript counterpart](https://github.com/limrun-inc/lim/tree/main/examples/fullstack) · [All examples](../README.md)

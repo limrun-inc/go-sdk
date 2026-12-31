@@ -113,4 +113,4 @@ Open `http://localhost:5173`:
 `backend/.secrets/` contains private keys and is gitignored. Build state is
 kept in memory for this example.
 
-[TypeScript counterpart](https://github.com/limrun-inc/typescript-sdk/tree/319078ef75a7f8a4e1abf36b73570ff11064453d/examples/device-install) · [All examples](../README.md)
+[TypeScript counterpart](https://github.com/limrun-inc/lim/tree/main/examples/device-install) · [All examples](../README.md)

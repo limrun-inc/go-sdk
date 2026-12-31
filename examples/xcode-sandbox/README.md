@@ -17,4 +17,4 @@ curl "http://localhost:3000/xcodebuild?sdk=iphoneos&target=name/xcode-example/de
 
 The response streams build output. Successful uploads are found with `Assets.List` and `IncludeDownloadURL`; reading the download URL uses the caller’s permission. Device builds require an appropriately configured project. See `BuildUpload`, `XcodeProjectConfig`, and `ExecOptions` in [main.go](main.go).
 
-[TypeScript counterpart](https://github.com/limrun-inc/typescript-sdk/tree/319078ef75a7f8a4e1abf36b73570ff11064453d/examples/xcode-sandbox) · [All examples](../README.md)
+[TypeScript counterpart](https://github.com/limrun-inc/lim/tree/main/examples/xcode-sandbox) · [All examples](../README.md)

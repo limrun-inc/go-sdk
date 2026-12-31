@@ -124,7 +124,7 @@ The form collects app details and policy declarations, creates a free Android
 app, and enrolls Play App Signing. Enrollment retries retain the created app ID;
 unknown creation outcomes require checking Play Console before trying again.
 The OAuth path still needs end-to-end validation with an approved client.
-See [play-auth](https://github.com/limrun-inc/typescript-sdk/tree/319078ef75a7f8a4e1abf36b73570ff11064453d/packages/play-auth#experimental-app-creation) for the API.
+See [play-auth](https://github.com/limrun-inc/lim/tree/main/packages/play-auth#experimental-app-creation) for the API.
 
 ## Requirements
 
@@ -185,4 +185,4 @@ without a matching token receive a 404.
 `backend/.secrets/` contains private keys and is gitignored. The in-memory
 publish registry is demo-only and is lost when the backend restarts.
 
-[TypeScript counterpart](https://github.com/limrun-inc/typescript-sdk/tree/319078ef75a7f8a4e1abf36b73570ff11064453d/examples/publish-to-stores) · [All examples](../README.md)
+[TypeScript counterpart](https://github.com/limrun-inc/lim/tree/main/examples/publish-to-stores) · [All examples](../README.md)

@@ -10,4 +10,4 @@ go run ./examples/web-inspector-ios
 
 This exposes the Web Inspector transport; it does not provide an inspector UI. The program also exits if the tunnel disconnects.
 
-[TypeScript counterpart](https://github.com/limrun-inc/typescript-sdk/tree/319078ef75a7f8a4e1abf36b73570ff11064453d/examples/web-inspector-ios) · [All examples](../README.md)
+[TypeScript counterpart](https://github.com/limrun-inc/lim/tree/main/examples/web-inspector-ios) · [All examples](../README.md)

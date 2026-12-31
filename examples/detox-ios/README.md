@@ -14,4 +14,4 @@ Install Node.js and serve [sample-detox-with-expo](https://github.com/limrun-inc
 
 `DETOX_SESSION_ID`, `DETOX_VERSION`, and `DETOX_ARTIFACTS_DIR` have the same meanings as in TypeScript. Relative artifact paths are resolved from `examples/detox-ios`; the default is `artifacts/limrun-detox`. Set `LIMRUN_KEEP_INSTANCE=true` to keep the simulator.
 
-[TypeScript counterpart](https://github.com/limrun-inc/typescript-sdk/tree/319078ef75a7f8a4e1abf36b73570ff11064453d/examples/detox-ios) · [All examples](../README.md)
+[TypeScript counterpart](https://github.com/limrun-inc/lim/tree/main/examples/detox-ios) · [All examples](../README.md)

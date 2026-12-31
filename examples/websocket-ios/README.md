@@ -10,4 +10,4 @@ go run ./examples/websocket-ios
 
 `AccessibilitySelector{AccessibilityID: "Safari"}` corresponds to TypeScript’s `{ AXUniqueId: "Safari" }`; `ElementType` and `Label` correspond to `type` and `AXLabel`. Screens load asynchronously, so the example retries element selection with a deadline.
 
-[TypeScript counterpart](https://github.com/limrun-inc/typescript-sdk/tree/319078ef75a7f8a4e1abf36b73570ff11064453d/examples/websocket-ios) · [All examples](../README.md)
+[TypeScript counterpart](https://github.com/limrun-inc/lim/tree/main/examples/websocket-ios) · [All examples](../README.md)

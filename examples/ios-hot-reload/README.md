@@ -10,4 +10,4 @@ go run ./examples/ios-hot-reload -watch /absolute/path/to/MyApp.app
 
 Use a simulator build, not a device IPA. Omit `-watch` for a single sync. Put flags before the path. `SyncAppOptions.Watch` controls watching; the returned `StopWatching` stops it. Log batches arrive through `LogStream.Lines()`; `Err()` reports terminal errors and `Stop()` closes the stream. Press Ctrl+C to stop watching.
 
-[TypeScript counterpart](https://github.com/limrun-inc/typescript-sdk/tree/319078ef75a7f8a4e1abf36b73570ff11064453d/examples/ios-hot-reload) · [All examples](../README.md)
+[TypeScript counterpart](https://github.com/limrun-inc/lim/tree/main/examples/ios-hot-reload) · [All examples](../README.md)
