@@ -140,3 +140,37 @@ func TestChromeInstanceRoutes(t *testing.T) {
 		}
 	}
 }
+
+func TestChromeCaptchaOptionPreservesExplicitFalse(t *testing.T) {
+	for _, value := range []string{"true", "false", "unset"} {
+		t.Run(value, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body struct {
+					Spec map[string]json.RawMessage `json:"spec"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				got, present := body.Spec["solveCaptchas"]
+				if value == "unset" {
+					if present {
+						t.Error("unset option was sent")
+					}
+				} else if string(got) != value {
+					t.Errorf("solveCaptchas=%s, want %s", got, value)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.Write([]byte(`{"metadata":{"id":"chrome_eu_test"},"spec":{"region":"eu"},"status":{"state":"ready"}}`))
+			}))
+			defer srv.Close()
+			client := limrun.NewClient(option.WithBaseURL(srv.URL), option.WithAPIKey("test"))
+			spec := limrun.ChromeInstanceNewParamsSpec{}
+			if value != "unset" {
+				spec.SolveCaptchas = limrun.Bool(value == "true")
+			}
+			if _, err := client.ChromeInstances.New(context.Background(), limrun.ChromeInstanceNewParams{Spec: spec}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

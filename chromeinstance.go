@@ -387,6 +387,10 @@ type ChromeInstanceNewParamsSpec struct {
 	// such as routeWebSocket, fails with an error. A page can still notice a console
 	// log capture while one runs. Stealth turns this on.
 	HideAutomation param.Opt[bool] `json:"hideAutomation,omitzero"`
+	// Automatically interact with supported CAPTCHA challenges. Challenge images are
+	// sent to DeepInfra when recognition is needed. Customer input takes priority.
+	// Disabled by default.
+	SolveCaptchas param.Opt[bool] `json:"solveCaptchas,omitzero"`
 	// The BCP 47 language tag the browser uses for its interface and asks pages for,
 	// such as de-DE. Omit to keep en-US.
 	Locale param.Opt[string] `json:"locale,omitzero"`
