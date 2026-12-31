@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.38.2](https://github.com/limrun-inc/go-sdk/compare/v0.38.1...v0.38.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* keep the earlier file when a download fails, and sync edits made during the first sync ([#181](https://github.com/limrun-inc/go-sdk/issues/181)) ([2fd9e5f](https://github.com/limrun-inc/go-sdk/commit/2fd9e5f1e1c36f7cad8a795f08f76e7b1a043933))
+
+
+### Documentation
+
+* link to the current TypeScript examples ([#184](https://github.com/limrun-inc/go-sdk/issues/184)) ([389a9e9](https://github.com/limrun-inc/go-sdk/commit/389a9e92b00eee2bd5811ddc87a3d8aa454c5418))
+* point at the TypeScript SDK's new folder ([#182](https://github.com/limrun-inc/go-sdk/issues/182)) ([7e29beb](https://github.com/limrun-inc/go-sdk/commit/7e29beb8f86b1cdd9ca49ac405b32713c500448c))
+
 ## [0.38.1](https://github.com/limrun-inc/go-sdk/compare/v0.38.0...v0.38.1) (2026-12-30)
 
 
