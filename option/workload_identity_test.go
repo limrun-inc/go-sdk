@@ -40,7 +40,7 @@ func TestWorkloadIdentityRenewal(t *testing.T) {
 		mu.Lock()
 		identities = append(identities, r.Form.Get("subject_token"))
 		mu.Unlock()
-		json.NewEncoder(w).Encode(map[string]any{"access_token": "limrun-session", "token_type": "Bearer", "expires_in": 900})
+		json.NewEncoder(w).Encode(map[string]any{"access_token": "limrun-session", "token_type": "DPoP", "expires_in": 900})
 	}))
 	defer server.Close()
 	c := &workloadCredentials{options: WorkloadIdentityOptions{TokenFile: path, BindingID: "binding_customer", STSBaseURL: server.URL}, client: server.Client()}
@@ -73,7 +73,7 @@ func TestWorkloadIdentityRenewal(t *testing.T) {
 func TestWorkloadIdentityRejectsInvalidResponses(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "identity")
 	os.WriteFile(path, []byte("external"), 0600)
-	for _, response := range []string{`{"error":"invalid_grant"}`, `{"access_token":"token","token_type":"Bearer","expires_in":0}`, `{"access_token":"token","token_type":"Other","expires_in":900}`} {
+	for _, response := range []string{`{"access_token":"token","token_type":"Bearer","expires_in":900}`, `{"error":"invalid_grant"}`, `{"access_token":"token","token_type":"DPoP","expires_in":0}`, `{"access_token":"token","token_type":"Other","expires_in":900}`} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(response)) }))
 		c := &workloadCredentials{options: WorkloadIdentityOptions{TokenFile: path, BindingID: "binding", STSBaseURL: server.URL}, client: server.Client()}
 		if _, err := c.get(context.Background()); err == nil {
@@ -118,7 +118,7 @@ func TestWorkloadIdentitySharesFailedRefresh(t *testing.T) {
 			t.Fatalf("%d exchanges, want 1", calls.Load())
 		}
 		c.client.Transport = exchangeTransport(func(*http.Request) (*http.Response, error) {
-			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"access_token":"recovered","token_type":"Bearer","expires_in":900}`)), Header: make(http.Header)}, nil
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"access_token":"recovered","token_type":"DPoP","expires_in":900}`)), Header: make(http.Header)}, nil
 		})
 		if token, err := c.get(context.Background()); token != "recovered" || err != nil {
 			t.Fatalf("later request did not recover: %q, %v", token, err)
@@ -137,7 +137,7 @@ func subjectServer(t *testing.T, subjects *[]string) *httptest.Server {
 		mu.Lock()
 		*subjects = append(*subjects, r.Form.Get("subject_token"))
 		mu.Unlock()
-		json.NewEncoder(w).Encode(map[string]any{"access_token": "limrun-session", "token_type": "Bearer", "expires_in": 900})
+		json.NewEncoder(w).Encode(map[string]any{"access_token": "limrun-session", "token_type": "DPoP", "expires_in": 900})
 	}))
 	t.Cleanup(server.Close)
 	return server
@@ -231,7 +231,7 @@ func TestInjectedWorkloadTokenSendsNoSubject(t *testing.T) {
 			t.Error(err)
 		}
 		form = r.PostForm
-		json.NewEncoder(w).Encode(map[string]any{"access_token": "limrun-session", "token_type": "Bearer", "expires_in": 900})
+		json.NewEncoder(w).Encode(map[string]any{"access_token": "limrun-session", "token_type": "DPoP", "expires_in": 900})
 	}))
 	defer server.Close()
 	c := &workloadCredentials{options: WorkloadIdentityOptions{TokenInjected: true, BindingID: "binding_customer", STSBaseURL: server.URL}, client: server.Client()}
@@ -264,7 +264,7 @@ func TestCanceledCallerDoesNotFailSharedExchange(t *testing.T) {
 				case <-r.Context().Done():
 					return nil, r.Context().Err()
 				}
-				body := `{"access_token":"limrun-session","token_type":"Bearer","expires_in":900}`
+				body := `{"access_token":"limrun-session","token_type":"DPoP","expires_in":900}`
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
 			})},
 		}

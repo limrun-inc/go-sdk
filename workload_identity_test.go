@@ -24,6 +24,9 @@ func TestFederatedClient(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		w.Header().Set("Content-Type", "application/json")
+		if r.Header.Get("DPoP") == "" {
+			t.Error("missing proof")
+		}
 		if r.URL.Path == "/v1/access_tokens" {
 			if err := r.ParseForm(); err != nil {
 				t.Error(err)
@@ -32,10 +35,10 @@ func TestFederatedClient(t *testing.T) {
 			if r.Form.Get("audience") != "binding" {
 				t.Errorf("wrong binding: %s", r.Form.Get("audience"))
 			}
-			json.NewEncoder(w).Encode(map[string]any{"access_token": "session", "token_type": "Bearer", "expires_in": 900})
+			json.NewEncoder(w).Encode(map[string]any{"access_token": "session", "token_type": "DPoP", "expires_in": 900})
 			return
 		}
-		if r.Header.Get("Authorization") != "Bearer session" {
+		if r.Header.Get("Authorization") != "DPoP session" || r.Header.Get("DPoP") == "" {
 			t.Errorf("incorrect API credential")
 		}
 		json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
@@ -81,10 +84,10 @@ func TestFederatedClientFromTokenEnvironment(t *testing.T) {
 				t.Error(err)
 			}
 			subject = r.Form.Get("subject_token")
-			json.NewEncoder(w).Encode(map[string]any{"access_token": "session", "token_type": "Bearer", "expires_in": 900})
+			json.NewEncoder(w).Encode(map[string]any{"access_token": "session", "token_type": "DPoP", "expires_in": 900})
 			return
 		}
-		if r.Header.Get("Authorization") != "Bearer session" {
+		if r.Header.Get("Authorization") != "DPoP session" || r.Header.Get("DPoP") == "" {
 			t.Errorf("incorrect API credential")
 		}
 		json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
@@ -117,10 +120,10 @@ func TestFederatedClientFromInjectedEnvironment(t *testing.T) {
 				t.Error("an injected token must not be sent by the client")
 			}
 			exchanged = true
-			json.NewEncoder(w).Encode(map[string]any{"access_token": "session", "token_type": "Bearer", "expires_in": 900})
+			json.NewEncoder(w).Encode(map[string]any{"access_token": "session", "token_type": "DPoP", "expires_in": 900})
 			return
 		}
-		if r.Header.Get("Authorization") != "Bearer session" {
+		if r.Header.Get("Authorization") != "DPoP session" || r.Header.Get("DPoP") == "" {
 			t.Errorf("incorrect API credential")
 		}
 		json.NewEncoder(w).Encode(map[string]any{"items": []any{}})
