@@ -52,7 +52,9 @@ func WithWorkloadIdentity(options WorkloadIdentityOptions) RequestOption {
 			return nil, err
 		}
 		clone := req.Clone(req.Context())
-		clone.Header.Set("Authorization", "Bearer "+token)
+		if err := credentials.authorize(clone, token); err != nil {
+			return nil, err
+		}
 		return next(clone)
 	}
 	return requestconfig.RequestOptionFunc(func(r *requestconfig.RequestConfig) error {
@@ -63,6 +65,9 @@ func WithWorkloadIdentity(options WorkloadIdentityOptions) RequestOption {
 }
 
 type workloadCredentials struct {
+	once      sync.Once
+	key       *proofKey
+	keyErr    error
 	options   WorkloadIdentityOptions
 	client    *http.Client
 	mu        sync.Mutex
@@ -179,6 +184,9 @@ func (c *workloadCredentials) exchange(ctx context.Context) (string, time.Time, 
 		return "", time.Time{}, errors.New("invalid token service URL")
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if err := c.authorize(req, ""); err != nil {
+		return "", time.Time{}, err
+	}
 	started := time.Now()
 	resp, err := c.client.Do(req)
 	if err != nil {
@@ -196,7 +204,7 @@ func (c *workloadCredentials) exchange(ctx context.Context) (string, time.Time, 
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&result); err != nil {
 		return "", time.Time{}, errors.New("invalid workload token exchange response")
 	}
-	if result.AccessToken == "" || result.TokenType != "Bearer" || result.ExpiresIn < 1 || result.ExpiresIn > 14400 {
+	if result.AccessToken == "" || result.TokenType != "DPoP" || result.ExpiresIn < 1 || result.ExpiresIn > 14400 {
 		return "", time.Time{}, errors.New("invalid workload access token or expiration")
 	}
 	expires := started.Add(time.Duration(result.ExpiresIn) * time.Second)
